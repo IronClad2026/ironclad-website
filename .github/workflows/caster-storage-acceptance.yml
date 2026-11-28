@@ -8,9 +8,15 @@ on:
     paths:
       - '.github/workflows/caster-storage-acceptance.yml'
       - 'scripts/caster-privacy/**'
+      - 'scripts/consolidated-db/**'
+      - 'scripts/consolidated-legal/**'
+      - 'scripts/p03-db/**'
+      - 'tests/consolidated-db/**'
       - 'tests/caster-privacy/**'
       - 'tests/database/caster-privacy-retention.sql'
       - 'supabase/migrations/**'
+      - 'docs/combined-release-migrations.json'
+      - 'docs/p03-production-ledger.json'
 
 permissions:
   contents: read
@@ -29,6 +35,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

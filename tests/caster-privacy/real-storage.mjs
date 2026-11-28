@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { runCasterMediaCleanup } from "../../scripts/caster-privacy/media-cleanup.mjs";
+import { buildAtomicMigrationSql as p03Sql } from "../../scripts/p03-db/package.mjs";
+import { buildAtomicMigrationSql as consolidatedSql, catalogQuery as reviewedProductionFunctions,
+  expectedFunctions } from "../../scripts/consolidated-db/package.mjs";
+import { buildPostDeploymentSql } from "../../scripts/consolidated-db/post-deployment.mjs";
+import { buildProductionLegalSql } from "../../scripts/consolidated-legal/publication.mjs";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
+const source = (path) => readFileSync(join(repository, path), "utf8").replaceAll("\r\n", "\n");
+const literal = (value) => "'" + value.replaceAll("'", "''") + "'";
 const localOrigin = "http://127.0.0.1:54321";
 const bucket = "caster-application-media";
 const operator = "user_CasterPrivacyOperator";
@@ -85,7 +92,7 @@ function command(executable, args, options = {}) {
     failure.diagnostic = { reason, exitCode: child.status, sqlState };
     throw failure;
   }
-  return child.stdout.trim();
+  return options.preserveWhitespace ? child.stdout : child.stdout.trim();
 }
 
 function sql(body) {
@@ -134,6 +141,71 @@ function seedSource() {
     "select ironclad_private.caster_privacy_place_hold('application',pg_temp.cp_id(23),'LOCALSTORAGETEST','appeal',clock_timestamp()+interval '7 days');",
     "commit;",
   ].join("\n");
+}
+
+function replayReleasedSchema() {
+  const manifest = JSON.parse(source("docs/combined-release-migrations.json"));
+  const { migrations: baseline } = JSON.parse(source("docs/p03-production-ledger.json"));
+  const byReceipt = new Map(manifest.productionBaseline.map((step) => [step.receipt, step]));
+  const steps = [];
+  const apply = (step, { version, name }, historical) => {
+    phase = "apply reviewed local migration " + step.file.split("/").at(-1);
+    const body = historical && !step.file.startsWith("docs/")
+      ? command("git", ["show", manifest.production.ref + ":" + step.file], { preserveWhitespace: true }).replaceAll("\r\n", "\n")
+      : source(step.file);
+    assert.equal(sha(body), step.sha256);
+    const insert = "insert into supabase_migrations.schema_migrations(version,name) values(" + literal(version) + "," + literal(name) + ");";
+    if (historical) sql(body + "\n" + insert);
+    else {
+      assert.match(body, /\bcommit;\s*$/i);
+      sql(body.replace(/\bcommit;\s*$/i, () => insert + "\ncommit;"));
+    }
+    steps.push([phase.split(" ").at(-1), step.sha256]);
+  };
+
+  // Reuse the exact ledger, frozen SQL and unchanged production package
+  // preconditions from the release rehearsal. The real provider owns Auth,
+  // Storage and Realtime, so the stock PostgreSQL compatibility stubs are excluded.
+  phase = "initialize the empty local application migration ledger";
+  sql("create schema if not exists supabase_migrations; create table if not exists supabase_migrations.schema_migrations(version text primary key,name text,statements text[]);");
+  assert.equal(sql("select count(*) from supabase_migrations.schema_migrations"), "0");
+  assert.ok(manifest.upgrade.some((step) => step.file.endsWith("_caster_privacy_retention.sql")));
+  assert.ok(manifest.upgrade.every((step) => !/ready_ai_budget|match_chat_translation/.test(step.file)));
+  for (const migration of baseline) apply(byReceipt.get(migration.version), migration, true);
+
+  phase = "install the atomic reviewed Match Room package";
+  sql(p03Sql());
+  phase = "restore frozen Production function definitions over synthetic data";
+  const definitions = JSON.parse(source("scripts/consolidated-db/production-function-definitions.json")).functions;
+  sql("begin; set local check_function_bodies=off;\n" + definitions.map(({ definition }) => definition + ";").join("\n") + "\ncommit;");
+  assert.deepEqual(JSON.parse(sql(reviewedProductionFunctions)), expectedFunctions);
+  sql(source("tests/consolidated-db/production-provider-table-acl.sql"));
+  sql("update public.platform_settings set value='{\"enabled\":true}'::jsonb where key in ('elo_verification','match_room');");
+
+  phase = "run the reviewed consolidated and postdeployment packages using synthetic prerequisites";
+  const packageIdentity = { projectRef: manifest.production.project, candidateSha: "a".repeat(40) };
+  const localFixtures = ["lifecycle-helpers.sql", "legal-registry.sql", "legacy-history.sql", "retention-history.sql"]
+    .map((path) => source("tests/consolidated-db/" + path));
+  sql([...localFixtures, consolidatedSql(),
+    "select set_config('ironclad.release_project_ref'," + literal(packageIdentity.projectRef) + ",false)," +
+    "set_config('ironclad.release_candidate_sha'," + literal(packageIdentity.candidateSha) + ",false)," +
+    "set_config('ironclad.release_app_verified_sha'," + literal(packageIdentity.candidateSha) + ",false);",
+    buildProductionLegalSql({ ...packageIdentity, apply: true, authorization: "Release the approved candidate to Production." }),
+    buildPostDeploymentSql(packageIdentity),
+  ].join("\n"));
+
+  for (const step of manifest.productionBaseline.filter(({ receipt }) => receipt >= "20261024194450")) {
+    apply(step, { version: step.receipt, name: step.file.split("/").at(-1) }, true);
+  }
+  assert.equal(sql("select count(*) from supabase_migrations.schema_migrations"), String(manifest.productionBaseline.length));
+  for (const step of manifest.upgrade) {
+    const name = step.file.split("/").at(-1);
+    apply(step, { version: name.slice(0, 14), name }, false);
+  }
+  assert.equal(sql("select count(*) from supabase_migrations.schema_migrations"), String(manifest.productionBaseline.length + manifest.upgrade.length));
+  receipt.schemaFilesApplied = steps.length;
+  receipt.reviewedManifestSha256 = sha(source("docs/combined-release-migrations.json"));
+  printCheck("The signed-off predecessor order, atomic packages and exact release migrations passed on the real local provider");
 }
 
 try {
@@ -226,21 +298,7 @@ try {
   assert.equal(sql("select inet_server_addr()='127.0.0.1'::inet and current_database()='postgres' and to_regclass('public.players') is null and to_regclass('storage.objects') is not null"), "t");
   printCheck("Fresh Supabase database and real file-backed Storage use only the isolated local network and random-key JWTs");
 
-  phase = "replay exact checked-in application SQL into the local provider";
-  // Storage and Auth already have their real provider tables here. Do not run
-  // the stock PostgreSQL compatibility prelude or create provider stubs.
-  const migrations = readdirSync(join(repository, "supabase/migrations")).filter((file) => /^\d{14}_[a-z0-9_]+\.sql$/.test(file)).sort();
-  assert.ok(migrations.length > 170 && migrations.some((file) => file.endsWith("_caster_privacy_retention.sql")));
-  assert.ok(migrations.every((file) => !file.endsWith("_ready_ai_budget.sql")));
-  const applied = [];
-  for (const file of migrations) {
-    phase = "apply local application migration " + file;
-    const bytes = readFileSync(join(repository, "supabase/migrations", file), "utf8").replaceAll("\r\n", "\n");
-    sql(bytes);
-    applied.push(file + " " + sha(bytes));
-  }
-  receipt.migrationCount = applied.length;
-  receipt.migrationsSha256 = sha(applied.join("\n") + "\n");
+  replayReleasedSchema();
   phase = "reload the local PostgREST schema and require its Patch 2 hook";
   assert.equal(sql("select exists(select from pg_roles a cross join lateral unnest(a.rolconfig) setting where a.rolname='authenticator' and setting='pgrst.db_pre_request=public.require_public_gaming_profile_notice_for_api')"), "t");
   sql("notify pgrst, 'reload config'; notify pgrst, 'reload schema';");
