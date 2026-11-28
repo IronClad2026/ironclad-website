@@ -248,6 +248,19 @@ describe("live-site request boundary using simulated Clerk authority", () => {
     expect((await invokeProxy("/api/ready/wardrobe", "GET"))?.status).toBe(503);
   });
 
+  it("returns private 404 for disabled Wardrobe routes before Clerk can redirect", async () => {
+    vi.stubEnv("READY_WARDROBE_PILOT_DISABLED", "true");
+    for (const [path, method] of [
+      ["/profile/ready", "GET"], ["/api/ready/wardrobe", "POST"],
+      ["/api/ready/wardrobe/assets/tankers_crown/wearable.glb", "HEAD"],
+    ]) {
+      const response = await invokeProxy(path, method);
+      expect(response?.status).toBe(404);
+      expect(response?.headers.get("cache-control")).toBe("private, no-store");
+    }
+    expect((await invokeProxy("/profile/ready", "POST", { "next-action": "unexpected" }))?.status).toBe(403);
+  });
+
   it.each(["satisfied", "inactive"])("keeps protected navigation working when %s", async (state) => {
     mocks.state.mockResolvedValue({ status: state, version: PUBLIC_PROFILE_NOTICE_VERSION });
     const response = await invokeProxy("/dashboard");

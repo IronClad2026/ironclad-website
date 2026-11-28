@@ -44,14 +44,27 @@ const receipt = { exactCandidate: process.env.CASTER_STORAGE_EXPECTED_SHA, synth
 let phase = "verify isolated GitHub Linux context";
 let workdir;
 let network;
+let bridge;
 let database;
 let psqlPassword;
 let env;
 let cli;
 let stackAttempted = false;
 let networkCreated = false;
+let forwardingBlocked = false;
 let transientStorageFailure = false;
 let deleteRequests = 0;
+
+const safeCommandFailures = [
+  ["registry-rate-limit", /toomanyrequests|pull rate limit|429 Too Many Requests/i],
+  ["registry-or-image-pull", /failed to pull|error pulling|manifest unknown|pull access denied|failed to resolve reference/i],
+  ["loopback-port-in-use", /port is already allocated|address already in use|port [0-9]+ is already/i],
+  ["local-connection-unavailable", /connection refused|ECONNREFUSED|No route to host/i],
+  ["service-health-check", /not ready|unhealthy|health.check.*(?:timeout|timed out)|(?:timeout|timed out).*health.check/i],
+  ["docker-or-firewall-permission", /permission denied|operation not permitted|password is required/i],
+  ["docker-firewall-chain-unavailable", /no chain\/target\/match|chain .* does not exist/i],
+  ["local-config-invalid", /failed to (?:read|parse|load) config|invalid config|unknown flag|invalid.*network/i],
+];
 
 function command(executable, args, options = {}) {
   const child = spawnSync(executable, args, {
@@ -63,16 +76,31 @@ function command(executable, args, options = {}) {
     maxBuffer: 8 * 1024 * 1024,
   });
   if (child.status !== 0) {
-    const pgError = options.sql && child.stderr?.match(/^ERROR:\s+[^\r\n]{1,190}/m)?.[0];
-    throw new Error(pgError ?? "Local verification command failed");
+    const diagnostic = (child.stderr ?? "") + "\n" + (child.stdout ?? "");
+    const sqlState = options.sql ? diagnostic.match(/^ERROR:\s+([A-Z0-9]{5}):/m)?.[1] : undefined;
+    const reason = child.error?.code === "ETIMEDOUT" ? "command-timeout" :
+      child.error?.code === "ENOENT" ? "local-executable-unavailable" :
+        safeCommandFailures.find(([, pattern]) => pattern.test(diagnostic))?.[0] ?? "uncategorized-command-failure";
+    const failure = new Error("Local verification command failed");
+    failure.diagnostic = { reason, exitCode: child.status, sqlState };
+    throw failure;
   }
   return child.stdout.trim();
 }
 
 function sql(body) {
   return command("docker", ["exec", "-i", "-e", "PGPASSWORD", database, "psql", "-X", "--no-password",
-    "-h", "127.0.0.1", "-p", "5432", "-U", "postgres", "-d", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1"],
+    "-h", "127.0.0.1", "-p", "5432", "-U", "postgres", "-d", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"],
   { input: body, env: { PGPASSWORD: psqlPassword }, timeout: 90000, sql: true });
+}
+
+function firewall(action) {
+  assert.match(bridge, /^br-cst[0-9a-f]{8}$/);
+  assert.ok(["-I", "-C", "-D"].includes(action));
+  // Docker needs a default-gateway bridge to publish loopback ports. Reject
+  // forwarded egress on our one disposable interface even though it has a gateway.
+  return command("sudo", ["-n", "iptables", "-w", action, "DOCKER-USER",
+    "-i", bridge, "!", "-o", bridge, "-j", "REJECT"]);
 }
 
 function printCheck(check) {
@@ -111,6 +139,7 @@ function seedSource() {
 try {
   assert.equal(process.platform, "linux");
   assert.equal(process.env.GITHUB_ACTIONS, "true");
+  assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
   assert.ok(!process.env.DOCKER_HOST || process.env.DOCKER_HOST === "unix:///var/run/docker.sock");
   assert.match(receipt.exactCandidate ?? "", /^[a-f0-9]{40}$/);
   assert.ok(process.env.RUNNER_TEMP && resolve(process.env.RUNNER_TEMP) === process.env.RUNNER_TEMP);
@@ -128,13 +157,16 @@ try {
   const context = JSON.parse(command("docker", ["context", "inspect"]))[0];
   assert.equal(context.Endpoints?.docker?.Host, "unix:///var/run/docker.sock");
 
-  phase = "create a fresh unlinked loopback-only provider";
+  phase = "verify the pinned local CLI binary";
   workdir = mkdtempSync(join(process.env.RUNNER_TEMP, "caster-real-storage-"));
   cli = join(process.env.RUNNER_TEMP, "caster-storage-bin", "supabase");
   assert.equal(command(cli, ["--version"], { cwd: workdir }), "2.113.0");
-  const project = "casterstorage-" + randomBytes(6).toString("hex");
+  const suffix = randomBytes(6).toString("hex");
+  const project = "casterstorage-" + suffix;
   network = project;
+  bridge = "br-cst" + suffix.slice(0, 8);
   database = "supabase_db_" + project;
+  phase = "initialize fresh unlinked Supabase configuration";
   command(cli, ["init"], { cwd: workdir });
   const configFile = join(workdir, "supabase", "config.toml");
   const config = readFileSync(configFile, "utf8");
@@ -143,13 +175,24 @@ try {
   writeFileSync(configFile, config.replace(/^project_id = "[^"]+"$/m, 'project_id = "' + project + '"')
     .replace(/^\[auth\]$/m, ["[auth]", 'jwt_secret = "env(CASTER_LOCAL_JWT)"',
       'publishable_key = "env(CASTER_LOCAL_PUBLISHABLE)"', 'secret_key = "env(CASTER_LOCAL_SERVICE)"'].join("\n")), { mode: 0o600 });
-  command("docker", ["network", "create", "--internal", "-o", "com.docker.network.bridge.host_binding_ipv4=127.0.0.1", network]);
+  phase = "create the unique Docker loopback-only bridge";
+  command("docker", ["network", "create", "--driver", "bridge", "--ipv6=false",
+    "-o", "com.docker.network.bridge.host_binding_ipv4=127.0.0.1",
+    "-o", "com.docker.network.bridge.name=" + bridge, network]);
   networkCreated = true;
   const isolation = JSON.parse(command("docker", ["network", "inspect", network]))[0];
-  assert.ok(isolation.Internal && isolation.Options["com.docker.network.bridge.host_binding_ipv4"] === "127.0.0.1");
+  assert.ok(isolation.Driver === "bridge" && isolation.EnableIPv6 === false &&
+    isolation.Options["com.docker.network.bridge.host_binding_ipv4"] === "127.0.0.1" &&
+    isolation.Options["com.docker.network.bridge.name"] === bridge);
+  phase = "install and verify the disposable bridge forwarding deny rule";
+  firewall("-I");
+  forwardingBlocked = true;
+  firewall("-C");
+  phase = "start the Supabase provider containers and complete their health checks";
   stackAttempted = true;
   command(cli, ["start", "--network-id", network, "--exclude",
     "studio,imgproxy,edge-runtime,mailpit,logflare,vector,supavisor,postgres-meta"], { cwd: workdir, timeout: 420000 });
+  phase = "attest locally signed API identities and loopback URLs";
   const state = JSON.parse(command(cli, ["status", "-o", "json"], { cwd: workdir }));
   assert.equal(new URL(state.API_URL).origin, localOrigin);
   const dbUrl = new URL(state.DB_URL);
@@ -159,17 +202,27 @@ try {
   verifiedLocalJwt(state.SERVICE_ROLE_KEY, "service_role", signingKey);
   verifiedLocalJwt(state.ANON_KEY, "anon", signingKey);
   assert.equal(state.PUBLISHABLE_KEY === env.CASTER_LOCAL_PUBLISHABLE && state.SECRET_KEY === env.CASTER_LOCAL_SERVICE, true);
-  const observed = JSON.parse(command("docker", ["inspect", database, "supabase_storage_" + project, "supabase_kong_" + project]));
+  phase = "attest the actual local container network, loopback publications and Storage backend";
+  const joined = Object.keys(JSON.parse(command("docker", ["network", "inspect", network]))[0].Containers ?? {});
+  assert.ok(joined.length >= 3);
+  const observed = JSON.parse(command("docker", ["inspect", ...joined]));
   for (const container of observed) {
     assert.equal(container.HostConfig.Privileged, false);
     assert.deepEqual(Object.keys(container.NetworkSettings.Networks), [network]);
     const ports = Object.values(container.NetworkSettings.Ports ?? {}).flat().filter(Boolean);
     assert.ok(ports.every(({ HostIp }) => HostIp === "127.0.0.1" || HostIp === "::1"));
   }
+  const gateway = observed.find(({ Name }) => Name === "/supabase_kong_" + project);
+  const postgres = observed.find(({ Name }) => Name === "/" + database);
+  assert.ok(gateway?.NetworkSettings.Ports["8000/tcp"]?.some(({ HostIp, HostPort }) => HostIp === "127.0.0.1" && HostPort === "54321"));
+  assert.ok(postgres?.NetworkSettings.Ports["5432/tcp"]?.some(({ HostIp, HostPort }) => HostIp === "127.0.0.1" && HostPort === "54322"));
+  firewall("-C");
   const storage = observed.find(({ Name }) => Name === "/supabase_storage_" + project);
   assert.ok(storage?.Config.Image.includes("supabase/storage-api:"));
   assert.ok(storage.Config.Env.includes("STORAGE_BACKEND=file"));
-  receipt.provider = { cli: "2.113.0", storageImage: storage.Config.Image, imageId: storage.Image, backend: "file", internalNetwork: true };
+  receipt.provider = { cli: "2.113.0", storageImage: storage.Config.Image, imageId: storage.Image,
+    backend: "file", loopbackOnly: true, forwardedEgressBlocked: true };
+  phase = "check the fresh real provider SQL seed and schema";
   assert.equal(sql("select inet_server_addr()='127.0.0.1'::inet and current_database()='postgres' and to_regclass('public.players') is null and to_regclass('storage.objects') is not null"), "t");
   printCheck("Fresh Supabase database and real file-backed Storage use only the isolated local network and random-key JWTs");
 
@@ -281,8 +334,8 @@ try {
 } catch (error) {
   receipt.status = "FAIL";
   receipt.failedAt = phase;
-  const diagnostic = /^ERROR:\s/.test(error.message) ? error.message.replace(/[A-Za-z0-9_-]{28,}/g, "[redacted]") : undefined;
-  console.error(JSON.stringify({ failedAt: phase, category: error.name, diagnostic }));
+  receipt.diagnostic = error.diagnostic;
+  console.error(JSON.stringify({ failedAt: phase, category: error.name, diagnostic: receipt.diagnostic }));
   process.exitCode = 1;
 } finally {
   let released = true;
@@ -296,6 +349,10 @@ try {
       if (exists === network) command("docker", ["network", "rm", network]);
       else assert.equal(exists, "");
     } catch { released = false; }
+  }
+  if (forwardingBlocked) {
+    try { firewall("-D"); }
+    catch { released = false; }
   }
   receipt.isolatedResourcesStopped = released;
   if (!released) {

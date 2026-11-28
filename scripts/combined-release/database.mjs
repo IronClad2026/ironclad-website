@@ -8,6 +8,7 @@ import { buildAtomicMigrationSql as consolidatedSql, catalogQuery as reviewedPro
 import { buildPostDeploymentSql } from "../consolidated-db/post-deployment.mjs";
 import { buildProductionLegalSql } from "../consolidated-legal/publication.mjs";
 import { checkRecoveryBuild, recoveryMediaFixture } from "./recovery-smoke.mjs";
+import { proveWriteFence } from "./write-fence-proof.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8").replaceAll("\r\n", "\n");
@@ -253,6 +254,9 @@ try {
   await run(read("tests/database/ready-wardrobe-caster-entitlements.sql"));
   assert.deepEqual(await casterRecoverySnapshot(),snapshot,"The Wardrobe permission exercise must roll back entirely");
   out.checks.push("Synthetic Wardrobe entitlement, service-only authority, scoped preferences, revocation, suspension and closed-account cases passed");
+  out.step = "disposable cutover write-fence and operator reconnection proof";
+  await proveWriteFence(client);
+  out.checks.push("The synthetic cutover fence preserved reads, denied ordinary and service writes, survived disconnection, and admitted a reviewed retry");
   if (process.env.COMBINED_RECOVERY_POSTGREST) {
     out.step = "feature-disabled recovery build over upgraded database";
     out.appRecovery = await checkRecoveryBuild({ root, database, port, binary: process.env.COMBINED_RECOVERY_POSTGREST });

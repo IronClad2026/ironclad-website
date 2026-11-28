@@ -142,6 +142,10 @@ function continueStandalone(request: NextRequest) {
 }
 
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
+  if (isIndependentWardrobeRequest(request.nextUrl.pathname, request.method, request.headers?.has("next-action") ?? false) &&
+    !isReadyWardrobePilotEnabled()) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
   // Clerk can redirect from its session handshake before the callback runs.
   // Serve the standalone invitation shell first so the browser clears the
   // fragment before any redirect can carry it to the identity provider.
