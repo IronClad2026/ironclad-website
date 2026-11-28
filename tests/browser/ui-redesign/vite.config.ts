@@ -47,11 +47,12 @@ export default defineConfig({
   envDir: support("no-environment-files"),
   envPrefix: "UI_FIXTURE_UNUSED_",
   plugins: [isolatedActions(), {
-    name: "isolated-tournament-history-route",
+    name: "isolated-fixture-history-routes",
     configureServer(server) {
       server.middlewares.use((request, _response, next) => {
-        if (request.url === "/tournaments" || request.url?.startsWith("/tournaments?")) {
-          request.url = "/tests/browser/ui-redesign/" + (request.url.slice("/tournaments".length) || "");
+        const url = new URL(request.url ?? "/", "http://127.0.0.1");
+        if (url.pathname === "/tournaments" || (url.pathname === "/dashboard" && url.searchParams.get("surface") === "dashboard")) {
+          request.url = `/tests/browser/ui-redesign/${url.search}`;
         }
         next();
       });
@@ -68,6 +69,7 @@ export default defineConfig({
         "@/lib/tournament-division-invitations", "@/lib/badges/reveals",
         "@/lib/i18n/request",
         "@/lib/player-showcase/read",
+        "@/components/dashboard/overview-event-data", "@/lib/wardrobe/environment",
       ].map((find) => ({ find, replacement: support("runtime.ts") })),
       { find: "next/link", replacement: support("link.tsx") },
       { find: "next/image", replacement: support("image.tsx") },

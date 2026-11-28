@@ -19,11 +19,34 @@ async function openDashboard(page: Page, query = "") {
   await page.goto(`/tests/browser/ui-redesign/?surface=dashboard&${query}`);
   await expect(page.locator("html")).toHaveAttribute("data-ui-fixture-ready", "dashboard");
   await expect(page.locator("[data-dashboard-command-centre]")).toBeVisible();
-  await expect(page.locator("[data-dashboard-section=history]")).toBeVisible();
-  await expect(page.locator("[data-dashboard-section=registration-archive], [data-dashboard-section=previous-registrations], [data-registration-presentation=historical]")).toHaveCount(0);
   await expect(page.locator("#registration-registration-3")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Registration Archive", exact: true })).toHaveCount(0);
   return errors;
+}
+
+function dashboardView(page: Page) {
+  return page.locator("[data-dashboard-view]");
+}
+
+async function expand(disclosure: Locator) {
+  if (await disclosure.getAttribute("open") === null) {
+    await disclosure.locator(":scope > summary").click();
+  }
+  await expect(disclosure).toHaveAttribute("open", "");
+}
+
+const registrationPanel = (page: Page) => page.locator('details[data-dashboard-section="registrations"]');
+const currentRows = (page: Page) => registrationPanel(page).locator('article[data-registration-presentation="current"]');
+
+async function openHub(page: Page) {
+  await page.locator('nav a[href="/dashboard?section=player-hub"]').click();
+  await expect(dashboardView(page)).toHaveAttribute("data-dashboard-view", "hub");
+}
+
+async function showCareer(page: Page) {
+  await openHub(page);
+  const history = page.locator('[data-dashboard-section="history"]');
+  await expand(page.locator("details").filter({ has: history }));
+  return history;
 }
 
 async function expectNoOverflow(page: Page) {
@@ -58,20 +81,23 @@ for (const width of widths) {
     const errors = await openDashboard(page);
     await expect(page.getByRole("heading", { name: "Steel Vanguard", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Your Competition", exact: true })).toBeVisible();
-    await expect(page.locator("[data-dashboard-section=registrations] article")).toHaveCount(2);
+    await expect(currentRows(page)).toHaveCount(2);
+    const identityColumns = await page.locator("[data-dashboard-section=identity] > div").evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" "));
+    expect(identityColumns).toHaveLength(2);
+    await page.getByTestId("match-actions-card").locator(":scope > button").click();
+    await expect(page.locator(".order-first").first()).toHaveCSS("order", "-9999");
+    const history = await showCareer(page);
+    await expand(page.locator("details").filter({ has: page.locator("#dashboard-badges") }));
     await expect(page.locator("#dashboard-badges")).toBeVisible();
     await expect(page.locator("[data-dashboard-badge-showcase-item]")).toHaveCount(3);
-    const identityColumns = await page.locator("[data-dashboard-section=identity] > div").evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" "));
-    expect(identityColumns).toHaveLength(width < 1280 ? 2 : 3);
-    await expect(page.locator(".order-first").first()).toHaveCSS("order", "-9999");
     await expect(page.locator("[data-dashboard-section=statistics] dl > div")).toHaveCount(6);
-    const history = page.locator("[data-dashboard-section=history]");
     await expect(history.getByRole("tab", { name: "Tournaments 3", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(history.locator("[data-tournament-career-group]")).toHaveCount(3);
     await expect(history.locator("button[aria-haspopup=dialog]")).toHaveCount(6);
     await history.getByRole("tab", { name: "Championships 1", exact: true }).click();
     await expect(history.getByText("Steel Vanguard", { exact: true })).toBeVisible();
-    await expect(page.locator("[data-dashboard-section=history] + [data-dashboard-section=community]")).toHaveCount(1);
+    await expand(page.locator("details").filter({ has: page.locator("#community-polls") }));
+    await expect(page.locator("#community-polls")).toBeVisible();
     await expectNoOverflow(page);
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => window.__uiFixture.blockedRequests)).toEqual([]);
@@ -82,7 +108,9 @@ for (const width of widths) {
 test("empty Dashboard keeps informative current and career states", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 844 });
   const errors = await openDashboard(page, "empty=1");
+  await expand(registrationPanel(page));
   await expect(page.getByRole("heading", { name: "No current registrations", exact: true })).toBeVisible();
+  await showCareer(page);
   await expect(page.getByText("Completed tournament runs will appear here.", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Championships 0", exact: true }).click();
   await expect(page.locator("[data-career-championship]")).toHaveCount(0);
@@ -113,25 +141,27 @@ test("profile load failure stays distinct from profile onboarding", async ({ pag
   expect(errors).toEqual([]);
 });
 
-test("career failure preserves current registrations without historical rows", async ({ page }) => {
+test("career failure preserves current registrations and the read-only registration history", async ({ page }) => {
   const errors = await openDashboard(page, "careerError=1");
-  const history = page.locator("[data-dashboard-section=history]");
+  await expect(currentRows(page)).toHaveCount(2);
+  await expect(page.locator('[data-registration-presentation="historical"]')).toHaveCount(1);
+  const history = await showCareer(page);
   await expect(history.getByRole("alert")).toHaveText("Your competitive history could not be loaded.");
-  await expect(page.locator("[data-dashboard-section=registrations] article")).toHaveCount(2);
   expect(errors).toEqual([]);
 });
 
 test("registration failure is not presented as an empty career", async ({ page }) => {
   const errors = await openDashboard(page, "registrationError=1");
-  const history = page.locator("[data-dashboard-section=history]");
-  await expect(history.locator("button[aria-haspopup=dialog]")).toHaveCount(6);
   await expect(page.locator("[data-dashboard-section=registrations]").getByText("Your Tournament Registrations could not be loaded.")).toBeVisible();
+  const history = await showCareer(page);
+  await expect(history.locator("button[aria-haspopup=dialog]")).toHaveCount(6);
   expect(errors).toEqual([]);
 });
 
 test("accepted invitation retains continuation without creating a registration", async ({ page }) => {
   const errors = await openDashboard(page, "accepted=1");
   const invitation = page.locator("#division-invitations");
+  await expand(page.locator("details").filter({ has: invitation }));
   await expect(invitation.getByText("Accepted. Complete the normal registration flow to join the event.", { exact: true })).toBeVisible();
   await expect(invitation.getByRole("link", { name: "Continue registration", exact: true })).toHaveAttribute("href", "/tournaments?tournament=fixture-event-2&register=1");
   expect(await page.evaluate(() => window.__uiFixture.actions)).not.toContain("respondToTournamentDivisionInvitationAction");
@@ -160,7 +190,7 @@ test("obsolete registration notification navigates safely without a missing hash
     await page.getByRole("button", { name: /Previous waitlist offer/ }).click();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
     await expect(target).toHaveCount(0);
-    await expect(page.locator("[data-dashboard-section=registrations] article")).toHaveCount(2);
+    await expect(currentRows(page)).toHaveCount(2);
   }
   expect(errors).toEqual([]);
 });
@@ -169,9 +199,12 @@ test("current registration notification still reaches the exact card on repeated
   const errors = await openDashboard(page, "currentNotice=1");
   const target = page.locator("#registration-registration-2");
   for (let index = 0; index < 2; index += 1) {
-    await page.locator("[data-dashboard-section=history]").scrollIntoViewIfNeeded();
+    if (await registrationPanel(page).getAttribute("open") !== null) {
+      await registrationPanel(page).locator(":scope > summary").click();
+    }
     await page.getByRole("button", { name: /Current waitlist offer/ }).click();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe("#registration-registration-2");
+    await expect(registrationPanel(page)).toHaveAttribute("open", "");
     await expect(target).toBeInViewport();
     await expect(target.getByRole("button", { name: "Accept Spot", exact: true })).toBeEnabled();
   }
@@ -180,7 +213,7 @@ test("current registration notification still reaches the exact card on repeated
 
 test("career tabs preserve keyboard arrows Home and End", async ({ page }) => {
   const errors = await openDashboard(page);
-  const history = page.locator("[data-dashboard-section=history]");
+  const history = await showCareer(page);
   await history.getByRole("tab", { name: "Tournaments 3", exact: true }).focus();
   for (const [key, tab] of [["ArrowRight", "Championships 1"], ["End", "Championships 1"], ["Home", "Tournaments 3"], ["ArrowLeft", "Championships 1"]]) {
     await page.keyboard.press(key);
@@ -192,6 +225,7 @@ test("career tabs preserve keyboard arrows Home and End", async ({ page }) => {
 
 test("tournament runs keep identical titles separate and reveal ordered match details by keyboard", async ({ page }) => {
   const errors = await openDashboard(page);
+  await showCareer(page);
   const groups = page.locator("[data-tournament-career-group]");
   await expect(groups).toHaveCount(3);
   for (const [index, record] of ["2–0", "1–1", "0–2"].entries()) {
@@ -222,6 +256,7 @@ for (const state of ["noCareerBanner", "failedCareerBanner"]) {
   test(`${state} preserves tournament and championship artwork at 375px`, async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 844 });
     const errors = await openDashboard(page, `${state}=1`);
+    await showCareer(page);
     const groups = page.locator("[data-tournament-career-group]");
     for (const group of await groups.all()) {
       await group.locator("summary").scrollIntoViewIfNeeded();
@@ -242,6 +277,7 @@ for (const width of [375, 390]) {
   test(`current registration form submissions remain connected at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const errors = await openDashboard(page);
+    await expand(registrationPanel(page));
     const offered = page.locator("#registration-registration-2");
     await offered.getByRole("button", { name: "Accept Spot", exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.__uiFixture.actions.filter((name) => name === "respondToWaitlistOfferAction").length)).toBe(1);
@@ -258,8 +294,9 @@ for (const width of [375, 390]) {
   test(`registration actions and status labels remain reachable at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const errors = await openDashboard(page, "registrationStates=1");
-    const current = page.locator("[data-dashboard-section=registrations]");
-    await expect(current.locator("article")).toHaveCount(4);
+    const current = registrationPanel(page);
+    await expand(current);
+    await expect(currentRows(page)).toHaveCount(4);
     const offered = current.locator("#registration-registration-2");
     for (const name of ["Accept Spot", "Decline Spot", "Withdraw Registration"]) {
       const control = offered.getByRole("button", { name, exact: true });
@@ -285,7 +322,11 @@ for (const width of [375, 390]) {
       await page.setViewportSize({ width, height: 844 });
       const errors = await openDashboard(page, `locale=${locale}&long=1&registrationStates=1`);
       await expect(page.locator("html")).toHaveAttribute("lang", locale);
-      const tabs = page.locator("[data-dashboard-section=history]").getByRole("tab");
+      await expand(registrationPanel(page));
+      await expectContained(currentRows(page).locator("[data-registration-status]:visible"));
+      await expectContained(page.locator('nav a[href="/dashboard?section=player-hub"]'));
+      const history = await showCareer(page);
+      const tabs = history.getByRole("tab");
       await expect(tabs).toHaveCount(2);
       for (const tab of await tabs.all()) {
         await tab.click();
@@ -293,7 +334,6 @@ for (const width of [375, 390]) {
         expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
       await expectContained(tabs);
-      await expectContained(page.locator("article [data-registration-status]:visible"));
       await expectNoOverflow(page);
       expect(errors).toEqual([]);
       expect(await page.evaluate(() => window.__uiFixture.blockedRequests)).toEqual([]);
@@ -301,12 +341,17 @@ for (const width of [375, 390]) {
   }
 }
 
-test("initial obsolete registration deep link is removed without rendering historical records", async ({ page }) => {
+test("initial obsolete registration deep link is removed without exposing historical actions", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 844 });
   const errors = await openDashboard(page, "registrationStates=1#registration-registration-cancelled");
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
   await expect(page.locator("#registration-registration-cancelled")).toHaveCount(0);
-  await expect(page.locator("[data-dashboard-section=registrations] article")).toHaveCount(4);
+  await expect(currentRows(page)).toHaveCount(4);
+  await expand(registrationPanel(page));
+  const past = page.locator("#past-registrations");
+  await expand(past);
+  await expect(past.locator('[data-registration-presentation="historical"]')).toHaveCount(5);
+  await expect(past.getByRole("button")).toHaveCount(0);
   await expectNoOverflow(page);
   expect(errors).toEqual([]);
 });
@@ -319,10 +364,62 @@ test("initial current registration deep link retains the exact active card", asy
   expect(errors).toEqual([]);
 });
 
+test("keyboard navigation opens the approved Dashboard views and Ready links", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = await openDashboard(page, "wardrobePilot=1&showcase=1");
+  const navigation = page.getByRole("navigation", { name: "Dashboard sections" });
+  const overview = navigation.getByRole("link", { name: "Overview" });
+  const wardrobe = navigation.getByRole("link", { name: "Ready Wardrobe", exact: true });
+  const hub = navigation.getByRole("link", { name: "Player hub" });
+  await expect(overview).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("link", { name: "View player profile" })).toBeVisible();
+  await wardrobe.focus();
+  await page.keyboard.press("Enter");
+  await expect(dashboardView(page)).toHaveAttribute("data-dashboard-view", "wardrobe");
+  await expect(page.locator("#ready-wardrobe")).toBeFocused();
+  await expect(page.getByRole("link", { name: "Open full-page wardrobe" })).toHaveAttribute("href", "/profile/ready");
+  await page.getByRole("button", { name: "Close wardrobe" }).press("Enter");
+  await expect(overview).toHaveAttribute("aria-current", "page");
+  await expect(overview).toBeFocused();
+  await hub.focus();
+  await page.keyboard.press("Enter");
+  await expect(hub).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: /Manage Showcase/ })).toHaveAttribute("href", "/dashboard/showcase");
+  await page.goBack();
+  await expect(overview).toHaveAttribute("aria-current", "page");
+  await expectNoOverflow(page);
+  expect(errors).toEqual([]);
+});
+
+test("Ready career and past registration deep links select and expand their views", async ({ page }) => {
+  const errors = await openDashboard(page, "#dashboard-history");
+  await expect(dashboardView(page)).toHaveAttribute("data-dashboard-view", "hub");
+  await expect(page.locator("#dashboard-history")).toBeVisible();
+  await page.evaluate(() => { location.hash = "past-registrations"; });
+  await expect(dashboardView(page)).toHaveAttribute("data-dashboard-view", "overview");
+  const past = page.locator("#past-registrations");
+  await expect(past).toHaveAttribute("open", "");
+  await expect(past.locator('[data-registration-presentation="historical"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("event spotlight opens the existing player result dialog and action group", async ({ page }) => {
+  const errors = await openDashboard(page, "spotlight=1");
+  const spotlight = page.locator('[data-dashboard-event="result"]');
+  await expect(spotlight.getByRole("heading", { name: "IronClad Open 1" })).toBeVisible();
+  await expect(page.locator("[data-competition-group]").first()).toHaveAttribute("data-competition-group", "matches");
+  await spotlight.getByRole("button", { name: "Review result", exact: true }).press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Field Marshal", { exact: true }).first()).toBeVisible();
+  expect(await page.evaluate(() => window.__uiFixture.actions)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 for (const width of [375, 390, 1440]) {
   test(`real match details preserve keyboard close focus and proof privacy at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const errors = await openDashboard(page);
+    await showCareer(page);
     const trigger = page.locator("[data-dashboard-section=history] button[aria-haspopup=dialog]").first();
     await trigger.click();
     const dialog = page.locator("dialog[open]");
@@ -350,6 +447,7 @@ for (const width of [375, 390, 1440]) {
 test("native match viewer yields to the actual pending Badge queue", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const errors = await openDashboard(page);
+  await showCareer(page);
   await page.locator("[data-dashboard-section=history] button[aria-haspopup=dialog]").first().click();
   await expect(page.locator("dialog[open]")).toBeVisible();
   await page.evaluate(async () => { await window.__uiFixture.showPendingBadgeReveal?.(); });
@@ -371,6 +469,8 @@ test("native match viewer yields to the actual pending Badge queue", async ({ pa
 test("missing Badge images retain nonzero artwork and collection tile dimensions", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const errors = await openDashboard(page, "missingBadge=1");
+  await openHub(page);
+  await expand(page.locator("details").filter({ has: page.locator("#dashboard-badges") }));
   const fallback = page.locator("#dashboard-badges [data-badge-artwork=fallback]");
   await expect(fallback).toHaveCount(3);
   for (const item of await fallback.all()) {

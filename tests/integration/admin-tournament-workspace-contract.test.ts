@@ -1078,6 +1078,7 @@ describe("PR 5 Admin Tournament workspace source contract", () => {
         "20261127033003_patch2_live_profile_disclosure_bridge.sql",
         "20261127052305_caster_tournament_media.sql",
         "20261127235117_caster_privacy_retention.sql",
+        "20261128232124_ready_wardrobe_caster_entitlements.sql",
       ]);
 
     const badgeIntegrationMigrationNames = new Set([

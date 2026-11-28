@@ -1620,6 +1620,15 @@
       "stageReceiptSha256": null,
       "stageCompared": "forward_candidate_only",
       "scope": "Caster and Ready privacy"
+    },
+    {
+      "order": 27,
+      "file": "supabase/migrations/20261128232124_ready_wardrobe_caster_entitlements.sql",
+      "sha256": "f11f7901c0975b5cafe653cce4cd5b5efb38fcad9d303c72df40e18e032ad946",
+      "stageReceipt": null,
+      "stageReceiptSha256": null,
+      "stageCompared": "forward_candidate_only",
+      "scope": "Ready Wardrobe individual Caster entitlement, audit and outfit authority"
     }
   ],
   "exclusions": [

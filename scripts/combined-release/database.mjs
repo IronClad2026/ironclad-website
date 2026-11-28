@@ -22,11 +22,11 @@ const before = manifest.productionBaseline.map((step) => ({ name: step.file.spli
 const postProduction = manifest.upgrade.map((step) => ({ name: step.file.split("/").at(-1),
   path: step.file, expected: step.sha256, receipt: step.stageReceipt, localForward: true }));
 assert.equal(before.length, 165);
-assert.equal(postProduction.length, 26);
+assert.equal(postProduction.length, 27);
 const mediaMigration = "20261127052305_caster_tournament_media.sql";
 const privacyMigration = "20261127235117_caster_privacy_retention.sql";
-assert.equal(postProduction.at(-2)?.name, mediaMigration);
-assert.equal(postProduction.at(-1)?.name, privacyMigration);
+const wardrobeMigration = "20261128232124_ready_wardrobe_caster_entitlements.sql";
+assert.deepEqual(postProduction.slice(-3).map(({ name }) => name), [mediaMigration, privacyMigration, wardrobeMigration]);
 assert(postProduction.every((step) => /^supabase\/migrations\/\d{14}_[a-z0-9_]+\.sql$/.test(step.path)));
 assert(!postProduction.some((step) => /ready_ai_budget|gaming_profile_publication|match_chat_translation/.test(step.name)));
 const port = Number(process.env.P03_PG_PORT ?? "56624");
@@ -64,6 +64,7 @@ const casterRecoverySnapshot = () => Promise.all([
     "caster_assignments", "caster_assignment_events", "caster_application_events", "caster_media_links", "caster_media_events",
   ].map((table) => ({ table, source:`ironclad_private.${table}` })),
   { table:"caster_managed_tournament_media", source:"(select * from public.tournament_media where caster_managed)" },
+  { table:"ready_wardrobe_pilot_profiles", source:"public.ready_wardrobe_pilot_profiles" },
 ].map(async ({ table, source }) => JSON.parse(await run(`select jsonb_build_object('table','${table}','rows',count(*),
   'digest', encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(item) order by to_jsonb(item)::text),'[]'::jsonb)::text,'UTF8')),'hex'))
   from ${source} item`))));
@@ -238,6 +239,7 @@ try {
   assert.equal(await run("select to_regclass('public.local_combined_retry_probe') is null"),"t");
   await run("begin; create table public.local_combined_retry_probe(checkpoint int); select 1; rollback;");
   out.checks.push("A failed transaction left neither its object nor receipt. A clean retry could execute against the unchanged boundary");
+  await run("insert into public.ready_wardrobe_pilot_profiles(clerk_user_id,item_ids) values ('user_CombinedWardrobeRecovery','{eyewear_smoked_aviators}')");
   const snapshot = await casterRecoverySnapshot();
   assert.ok(snapshot.every((item)=>item.rows>0),"Expected durable synthetic records for recovery");
   out.casterRecoveryDatasets = snapshot;
@@ -247,11 +249,15 @@ try {
   assert.equal(await run("select not irreversible_enabled and not ready_scheduled_cleanup_enabled from ironclad_private.caster_privacy_control where singleton"), "t");
   assert.deepEqual(await casterRecoverySnapshot(), snapshot, "The privacy erasure exercise must roll back entirely");
   out.checks.push("Synthetic privacy cutoff, hold, erasure, Storage boundaries and Former Caster projection exercised; Caster disposal and Ready schedules both remained off");
+  out.step = "individual wardrobe entitlement and owned outfit fixtures";
+  await run(read("tests/database/ready-wardrobe-caster-entitlements.sql"));
+  assert.deepEqual(await casterRecoverySnapshot(),snapshot,"The Wardrobe permission exercise must roll back entirely");
+  out.checks.push("Synthetic Wardrobe entitlement, service-only authority, scoped preferences, revocation, suspension and closed-account cases passed");
   if (process.env.COMBINED_RECOVERY_POSTGREST) {
     out.step = "feature-disabled recovery build over upgraded database";
     out.appRecovery = await checkRecoveryBuild({ root, database, port, binary: process.env.COMBINED_RECOVERY_POSTGREST });
     assert.deepEqual(await casterRecoverySnapshot(),snapshot,"Recovery must preserve invitations, applications, publications, coverage, Tournament Media and audit records");
-    out.checks.push("The feature-disabled app served legacy Tournament Media, suppressed caster-managed media and preserved all eleven Caster datasets");
+    out.checks.push("The feature-disabled app served legacy Tournament Media, suppressed caster-managed media and preserved all twelve Caster and Wardrobe datasets");
   }
   delete out.step;
   out.ok=true;

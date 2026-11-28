@@ -1,0 +1,56 @@
+name: Caster real Storage acceptance
+
+on:
+  push:
+    branches:
+      - codex/ironclad-combined-release
+  pull_request:
+    paths:
+      - '.github/workflows/caster-storage-acceptance.yml'
+      - 'scripts/caster-privacy/**'
+      - 'tests/caster-privacy/**'
+      - 'tests/database/caster-privacy-retention.sql'
+      - 'supabase/migrations/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: caster-storage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real-storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      CASTER_STORAGE_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.12.0
+          cache: npm
+      - run: npm ci
+      - name: Download pinned official local Supabase CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/caster-storage-bin"
+          archive="$RUNNER_TEMP/caster-storage-bin/supabase.tar.gz"
+          curl --fail --silent --show-error --location --retry 2 -o "$archive" https://github.com/supabase/cli/releases/download/v2.113.0/supabase_linux_amd64.tar.gz
+          printf '%s  %s\n' '14659e7148ad17b77e69e5c36b27be572110519c76c796da1b53c07c3590f593' "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP/caster-storage-bin" supabase
+      - name: Rehearse synthetic cleanup through local Supabase Storage
+        run: node tests/caster-privacy/real-storage.mjs
+      - name: Upload sanitized synthetic acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: caster-real-storage-evidence
+          path: test-results/caster-real-storage-evidence.json
+          if-no-files-found: error
+          retention-days: 14

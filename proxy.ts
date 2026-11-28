@@ -2,6 +2,7 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server";
 import {
   casterRouteAccess,
+  isIndependentWardrobeRequest,
   isPublicPathname,
   isSelfAuthenticatedApiPathname,
 } from "@/lib/route-access";
@@ -66,11 +67,8 @@ const authenticatedProxy = clerkMiddleware(async (auth, request) => {
   const isReadyAssetRead = isPageRead &&
     (pathname === "/mascot-v6/assets/interaction.json" || pathname === "/mascot-v6/assets/ironclad.glb") &&
     isReadyEnabled();
-  const isWardrobePilotRoute = isReadyWardrobePilotEnabled() && (
-    (isPageRead && pathname === "/profile/ready") ||
-    pathname === "/api/ready/wardrobe" ||
-    pathname.startsWith("/api/ready/wardrobe/assets/")
-  );
+  const isWardrobePilotRoute = isReadyWardrobePilotEnabled() &&
+    isIndependentWardrobeRequest(pathname, request.method, requestHeaders.has("next-action"));
   if (
     !isPublicPathname(pathname) &&
     !isSelfAuthenticatedApiPathname(pathname) &&
@@ -100,6 +98,13 @@ const authenticatedProxy = clerkMiddleware(async (auth, request) => {
 
   const notice = await loadPublicGamingProfileNotice(userId);
   if (notice.status === "required" || notice.status === "unavailable") {
+    // Wardrobe handlers check the Clerk session, legal state and their own
+    // database entitlement. The document uses the normal account legal gate.
+    if (notice.status === "required" && isWardrobePilotRoute) {
+      const response = NextResponse.next({ request: { headers: requestHeaders } });
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
     // This marker only selects the read-only homepage. The existing notice
     // remains required for other pages, APIs and every Server Action.
     if (notice.status === "required" && casterOrigin && sessionId &&

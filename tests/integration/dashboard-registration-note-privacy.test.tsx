@@ -65,6 +65,10 @@ vi.mock("@/lib/supabase-server", () => ({
   createAuthenticatedSupabaseClient: createAuthenticatedSupabaseClientMock,
 }));
 
+vi.mock("@/components/dashboard/overview-event-data", () => ({
+  loadDashboardOverviewEvents: vi.fn(async () => ({ events: [], error: false })),
+}));
+
 import PlayerDashboardPage from "@/app/dashboard/page";
 
 const PRIVATE_ADMIN_NOTE =
@@ -131,9 +135,10 @@ describe("dashboard registration-note privacy", () => {
         expect(screen.getByText(title)).toBeInTheDocument();
         expect(screen.getByText(message)).toBeInTheDocument();
       } else {
-        expect(screen.queryByText(title)).not.toBeInTheDocument();
-        expect(screen.queryByText(message)).not.toBeInTheDocument();
-        expect(screen.queryByText("Privacy Test Tournament")).not.toBeInTheDocument();
+        const record = document.querySelector('[data-registration-presentation="historical"]');
+        expect(record?.querySelector('[data-registration-status="rejected"]')).toHaveTextContent("Rejected");
+        expect(record).toHaveTextContent("Privacy Test Tournament");
+        expect(record?.querySelector("form")).toBeNull();
       }
       expect(screen.queryByText(PRIVATE_ADMIN_NOTE)).not.toBeInTheDocument();
       expect(document.body.textContent).not.toContain(PRIVATE_ADMIN_NOTE);
@@ -142,7 +147,7 @@ describe("dashboard registration-note privacy", () => {
   );
 
   it.each(["cancelled", "voided"] as const)(
-    "does not render a %s tournament registration or its private history",
+    "keeps a %s tournament registration read-only and withholds its private notes",
     async (tournamentStatus) => {
       const client = createDashboardClient("waitlisted", {
         waitlist_offer_status: "offered",
@@ -159,9 +164,10 @@ describe("dashboard registration-note privacy", () => {
       expect(String(registrationColumns)).toContain(
         "tournaments!inner(status)"
       );
-      expect(screen.queryByText("Read-only historical record")).not.toBeInTheDocument();
-      expect(screen.queryByText("Privacy Test Tournament")).not.toBeInTheDocument();
-      expect(document.querySelector("[data-registration-presentation=historical]")).toBeNull();
+      const record = document.querySelector('[data-registration-presentation="historical"]');
+      expect(record).toHaveTextContent("Privacy Test Tournament");
+      expect(record?.textContent).not.toContain(PRIVATE_ADMIN_NOTE);
+      expect(record?.querySelector("form")).toBeNull();
       expect(
         screen.queryByRole("button", { name: "Accept Spot" })
       ).not.toBeInTheDocument();

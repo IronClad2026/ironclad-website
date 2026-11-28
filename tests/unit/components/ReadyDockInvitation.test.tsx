@@ -100,9 +100,9 @@ it("clears the bubble when editing begins without moving focus away from the fie
 });
 
 it.each([
-  [null, { access: "subscriber", sessionId: "player-session" }, false],
+  [null, { access: "caster", sessionId: "player-session" }, false],
   ["player-session", { access: "locked", sessionId: "player-session" }, true],
-  ["player-session", { access: "subscriber", sessionId: "former-session" }, true],
+  ["player-session", { access: "caster", sessionId: "former-session" }, true],
 ])("keeps the wardrobe action hidden without current access (%s)", async (sessionId, state, expectedRequest) => {
   localStorage.setItem(lastKey, "help");
   const fetch = vi.fn().mockResolvedValue(Response.json(state));

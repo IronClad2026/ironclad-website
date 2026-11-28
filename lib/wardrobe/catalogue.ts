@@ -24,7 +24,7 @@ export const wardrobeItems = [
 ] as const;
 
 export type WardrobeItemId = (typeof wardrobeItems)[number]["id"];
-export type WardrobeAccess = "locked" | "admin" | "subscriber";
+export type WardrobeAccess = "locked" | "admin" | "caster";
 export type WardrobeSelection = { itemIds: WardrobeItemId[]; dynamiteRestore?: WardrobeItemId[] | null };
 export type WardrobeState = WardrobeSelection & {
   access: WardrobeAccess;

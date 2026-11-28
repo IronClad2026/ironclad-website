@@ -1,0 +1,307 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createClient } from "@supabase/supabase-js";
+import sharp from "sharp";
+import { runCasterMediaCleanup } from "../../scripts/caster-privacy/media-cleanup.mjs";
+
+const repository = fileURLToPath(new URL("../../", import.meta.url));
+const localOrigin = "http://127.0.0.1:54321";
+const bucket = "caster-application-media";
+const operator = "user_CasterPrivacyOperator";
+const localId = (n) => "ca570005-0000-4000-8000-" + String(n).padStart(12, "0");
+const assets = [
+  { kind: "orphan", application: localId(22), id: localId(34), color: "#102030" },
+  { kind: "referenced", application: localId(22), id: localId(32), color: "#405060" },
+  { kind: "held", application: localId(23), id: localId(36), color: "#708090" },
+].map((asset) => ({ ...asset, path: asset.application + "/" + asset.id + ".webp" }));
+const [orphan, referenced, held] = assets;
+const sha = (content) => createHash("sha256").update(content).digest("hex");
+const fileChecksums = `
+const { createHash } = require('node:crypto');
+const { readdirSync, readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const root = process.env.FILE_STORAGE_BACKEND_PATH;
+if (!root || !root.startsWith('/')) process.exit(1);
+const wanted = new Set(process.argv.slice(1));
+const present = new Set();
+function walk(directory) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) walk(path);
+    if (entry.isFile()) {
+      const hash = createHash('sha256').update(readFileSync(path)).digest('hex');
+      if (wanted.has(hash)) present.add(hash);
+    }
+  }
+}
+walk(root);
+console.log(JSON.stringify([...present].sort()));`;
+const receipt = { exactCandidate: process.env.CASTER_STORAGE_EXPECTED_SHA, syntheticOnly: true, checks: [] };
+let phase = "verify isolated GitHub Linux context";
+let workdir;
+let network;
+let database;
+let psqlPassword;
+let env;
+let cli;
+let stackAttempted = false;
+let networkCreated = false;
+let transientStorageFailure = false;
+let deleteRequests = 0;
+
+function command(executable, args, options = {}) {
+  const child = spawnSync(executable, args, {
+    cwd: options.cwd ?? repository,
+    env: { ...env, ...options.env },
+    input: options.input,
+    encoding: "utf8",
+    timeout: options.timeout ?? 30000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  if (child.status !== 0) {
+    const pgError = options.sql && child.stderr?.match(/^ERROR:\s+[^\r\n]{1,190}/m)?.[0];
+    throw new Error(pgError ?? "Local verification command failed");
+  }
+  return child.stdout.trim();
+}
+
+function sql(body) {
+  return command("docker", ["exec", "-i", "-e", "PGPASSWORD", database, "psql", "-X", "--no-password",
+    "-h", "127.0.0.1", "-p", "5432", "-U", "postgres", "-d", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1"],
+  { input: body, env: { PGPASSWORD: psqlPassword }, timeout: 90000, sql: true });
+}
+
+function printCheck(check) {
+  receipt.checks.push(check);
+  console.log(check);
+}
+
+function verifiedLocalJwt(jwt, role, signingKey) {
+  assert.match(jwt ?? "", /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}$/);
+  const [header, claim, signature] = jwt.split(".");
+  assert.equal(JSON.parse(Buffer.from(header, "base64url")).alg, "HS256");
+  assert.equal(JSON.parse(Buffer.from(claim, "base64url")).role, role);
+  assert.equal(signature, createHmac("sha256", signingKey).update(header + "." + claim).digest("base64url"));
+}
+
+function seedSource() {
+  // Reuse the production-shaped SQL fixture. Its simulated storage metadata
+  // insert is deliberately replaced by actual API uploads in this test.
+  const fixture = readFileSync(new URL("../database/caster-privacy-retention.sql", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const boundary = fixture.indexOf("\ndo $fixture$");
+  assert.ok(boundary > 0);
+  const fakeUploads = /^insert into storage\.objects\(bucket_id,name\)[\s\S]+? assets\(app_id,asset_id\);\n/m;
+  assert.match(fixture.slice(0, boundary), fakeUploads);
+  return fixture.slice(0, boundary).replace(fakeUploads, "") + [
+    "",
+    "insert into ironclad_private.caster_applications(id,owner_clerk_user_id,status,draft)",
+    "values (pg_temp.cp_id(23),'user_CasterPrivacyHeld','draft','{}');",
+    "insert into ironclad_private.caster_application_media(id,application_id,kind,object_path,content_type,size,state)",
+    "values(pg_temp.cp_id(36),pg_temp.cp_id(23),'avatar',pg_temp.cp_id(23)::text || '/' || pg_temp.cp_id(36)::text || '.webp','image/webp',1024,'ready');",
+    "update ironclad_private.caster_privacy_media_retirements set unreferenced_since=now()-interval '31 days' where media_id=pg_temp.cp_id(36);",
+    "select ironclad_private.caster_privacy_place_hold('application',pg_temp.cp_id(23),'LOCALSTORAGETEST','appeal',clock_timestamp()+interval '7 days');",
+    "commit;",
+  ].join("\n");
+}
+
+try {
+  assert.equal(process.platform, "linux");
+  assert.equal(process.env.GITHUB_ACTIONS, "true");
+  assert.ok(!process.env.DOCKER_HOST || process.env.DOCKER_HOST === "unix:///var/run/docker.sock");
+  assert.match(receipt.exactCandidate ?? "", /^[a-f0-9]{40}$/);
+  assert.ok(process.env.RUNNER_TEMP && resolve(process.env.RUNNER_TEMP) === process.env.RUNNER_TEMP);
+  const signingKey = randomBytes(32).toString("hex");
+  env = {
+    PATH: process.env.PATH, HOME: process.env.HOME,
+    DOCKER_HOST: "unix:///var/run/docker.sock",
+    CASTER_LOCAL_JWT: signingKey,
+    CASTER_LOCAL_PUBLISHABLE: "sb_publishable_" + randomBytes(24).toString("base64url"),
+    CASTER_LOCAL_SERVICE: "sb_secret_" + randomBytes(24).toString("base64url"),
+    SUPABASE_TELEMETRY_DISABLED: "1", SUPABASE_EXPERIMENTAL_STACK: "0",
+  };
+  assert.equal(command("git", ["rev-parse", "HEAD"]), receipt.exactCandidate);
+  command("git", ["diff", "--quiet", "HEAD", "--"]);
+  const context = JSON.parse(command("docker", ["context", "inspect"]))[0];
+  assert.equal(context.Endpoints?.docker?.Host, "unix:///var/run/docker.sock");
+
+  phase = "create a fresh unlinked loopback-only provider";
+  workdir = mkdtempSync(join(process.env.RUNNER_TEMP, "caster-real-storage-"));
+  cli = join(process.env.RUNNER_TEMP, "caster-storage-bin", "supabase");
+  assert.equal(command(cli, ["--version"], { cwd: workdir }), "2.113.0");
+  const project = "casterstorage-" + randomBytes(6).toString("hex");
+  network = project;
+  database = "supabase_db_" + project;
+  command(cli, ["init"], { cwd: workdir });
+  const configFile = join(workdir, "supabase", "config.toml");
+  const config = readFileSync(configFile, "utf8");
+  assert.match(config, /^project_id = "[^"]+"$/m);
+  assert.match(config, /^\[auth\]$/m);
+  writeFileSync(configFile, config.replace(/^project_id = "[^"]+"$/m, 'project_id = "' + project + '"')
+    .replace(/^\[auth\]$/m, ["[auth]", 'jwt_secret = "env(CASTER_LOCAL_JWT)"',
+      'publishable_key = "env(CASTER_LOCAL_PUBLISHABLE)"', 'secret_key = "env(CASTER_LOCAL_SERVICE)"'].join("\n")), { mode: 0o600 });
+  command("docker", ["network", "create", "--internal", "-o", "com.docker.network.bridge.host_binding_ipv4=127.0.0.1", network]);
+  networkCreated = true;
+  const isolation = JSON.parse(command("docker", ["network", "inspect", network]))[0];
+  assert.ok(isolation.Internal && isolation.Options["com.docker.network.bridge.host_binding_ipv4"] === "127.0.0.1");
+  stackAttempted = true;
+  command(cli, ["start", "--network-id", network, "--exclude",
+    "studio,imgproxy,edge-runtime,mailpit,logflare,vector,supavisor,postgres-meta"], { cwd: workdir, timeout: 420000 });
+  const state = JSON.parse(command(cli, ["status", "-o", "json"], { cwd: workdir }));
+  assert.equal(new URL(state.API_URL).origin, localOrigin);
+  const dbUrl = new URL(state.DB_URL);
+  assert.ok(dbUrl.protocol === "postgresql:" && dbUrl.hostname === "127.0.0.1" && dbUrl.port === "54322" &&
+    dbUrl.username === "postgres" && dbUrl.pathname === "/postgres" && dbUrl.password && !dbUrl.search && !dbUrl.hash);
+  psqlPassword = decodeURIComponent(dbUrl.password);
+  verifiedLocalJwt(state.SERVICE_ROLE_KEY, "service_role", signingKey);
+  verifiedLocalJwt(state.ANON_KEY, "anon", signingKey);
+  assert.equal(state.PUBLISHABLE_KEY === env.CASTER_LOCAL_PUBLISHABLE && state.SECRET_KEY === env.CASTER_LOCAL_SERVICE, true);
+  const observed = JSON.parse(command("docker", ["inspect", database, "supabase_storage_" + project, "supabase_kong_" + project]));
+  for (const container of observed) {
+    assert.equal(container.HostConfig.Privileged, false);
+    assert.deepEqual(Object.keys(container.NetworkSettings.Networks), [network]);
+    const ports = Object.values(container.NetworkSettings.Ports ?? {}).flat().filter(Boolean);
+    assert.ok(ports.every(({ HostIp }) => HostIp === "127.0.0.1" || HostIp === "::1"));
+  }
+  const storage = observed.find(({ Name }) => Name === "/supabase_storage_" + project);
+  assert.ok(storage?.Config.Image.includes("supabase/storage-api:"));
+  assert.ok(storage.Config.Env.includes("STORAGE_BACKEND=file"));
+  receipt.provider = { cli: "2.113.0", storageImage: storage.Config.Image, imageId: storage.Image, backend: "file", internalNetwork: true };
+  assert.equal(sql("select inet_server_addr()='127.0.0.1'::inet and current_database()='postgres' and to_regclass('public.players') is null and to_regclass('storage.objects') is not null"), "t");
+  printCheck("Fresh Supabase database and real file-backed Storage use only the isolated local network and random-key JWTs");
+
+  phase = "replay exact checked-in application SQL into the local provider";
+  // Storage and Auth already have their real provider tables here. Do not run
+  // the stock PostgreSQL compatibility prelude or create provider stubs.
+  const migrations = readdirSync(join(repository, "supabase/migrations")).filter((file) => /^\d{14}_[a-z0-9_]+\.sql$/.test(file)).sort();
+  assert.ok(migrations.length > 170 && migrations.some((file) => file.endsWith("_caster_privacy_retention.sql")));
+  assert.ok(migrations.every((file) => !file.endsWith("_ready_ai_budget.sql")));
+  const applied = [];
+  for (const file of migrations) {
+    phase = "apply local application migration " + file;
+    const bytes = readFileSync(join(repository, "supabase/migrations", file), "utf8").replaceAll("\r\n", "\n");
+    sql(bytes);
+    applied.push(file + " " + sha(bytes));
+  }
+  receipt.migrationCount = applied.length;
+  receipt.migrationsSha256 = sha(applied.join("\n") + "\n");
+  phase = "reload the local PostgREST schema and require its Patch 2 hook";
+  assert.equal(sql("select exists(select from pg_roles a cross join lateral unnest(a.rolconfig) setting where a.rolname='authenticator' and setting='pgrst.db_pre_request=public.require_public_gaming_profile_notice_for_api')"), "t");
+  sql("notify pgrst, 'reload config'; notify pgrst, 'reload schema';");
+  phase = "seed only synthetic data with the maintenance control initially off";
+  assert.equal(sql("select not ironclad_private.caster_privacy_enabled() and exists(select from storage.buckets where id='caster-application-media' and not public)"), "t");
+  sql(seedSource());
+
+  const onlyLocal = (input, options) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    assert.ok(url.origin === localOrigin && (url.pathname.startsWith("/storage/v1/") || url.pathname.startsWith("/rest/v1/rpc/caster_privacy_")));
+    const method = options?.method ?? (input instanceof Request ? input.method : "GET");
+    if (method === "DELETE") {
+      assert.equal(url.pathname, "/storage/v1/object/" + bucket);
+      const body = JSON.parse(options.body ?? "{}");
+      assert.deepEqual(body.prefixes, [orphan.path]);
+      deleteRequests += 1;
+      if (transientStorageFailure) return Promise.resolve(new Response('{"message":"synthetic transport failure"}', { status: 503 }));
+    }
+    return fetch(input, { ...options, redirect: "error", signal: AbortSignal.timeout(20000) });
+  };
+  const connection = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: onlyLocal } };
+  const client = createClient(localOrigin, state.SERVICE_ROLE_KEY, connection);
+  const anonymous = createClient(localOrigin, state.ANON_KEY, connection);
+  const assetBucket = client.storage.from(bucket);
+  phase = "upload and hash three actual synthetic WebP objects";
+  const digests = {};
+  for (const asset of assets) {
+    const generated = await sharp({ create: { width: 2, height: 2, channels: 3, background: asset.color } }).webp().toBuffer();
+    const upload = await assetBucket.upload(asset.path, generated, { contentType: "image/webp", upsert: false });
+    assert.equal(upload.error, null);
+    digests[asset.kind] = sha(generated);
+    const available = await assetBucket.download(asset.path);
+    assert.equal(available.error, null);
+    assert.equal(sha(Buffer.from(await available.data.arrayBuffer())), digests[asset.kind]);
+    const denied = await anonymous.storage.from(bucket).download(asset.path);
+    assert.ok(denied.error && !denied.data);
+  }
+  const physical = () => JSON.parse(command("docker", ["exec", storage.Id, "node", "-e", fileChecksums, ...Object.values(digests)]));
+  assert.deepEqual(physical(), Object.values(digests).sort());
+  receipt.initialBytesSha256 = digests;
+  printCheck("Actual Storage returned the same three synthetic checksums and denied all three anonymous reads");
+
+  phase = "check the initial switch, then test local reference and hold boundaries";
+  const initial = await client.rpc("caster_privacy_media_claim", { p_actor: operator, p_media_ids: [orphan.id] });
+  assert.equal(initial.error, null);
+  assert.equal(initial.data.status, "disabled");
+  const unprivileged = await anonymous.rpc("caster_privacy_media_claim", { p_actor: operator, p_media_ids: [orphan.id] });
+  assert.equal(unprivileged.error?.code, "42501");
+  await assert.rejects(runCasterMediaCleanup(client, operator, [orphan.id]), /denied, disabled or unavailable/);
+  assert.equal(deleteRequests, 0);
+  sql("update ironclad_private.caster_privacy_control set irreversible_enabled=true where singleton;");
+  for (const asset of [referenced, held]) {
+    const blocked = await client.rpc("caster_privacy_media_claim", { p_actor: operator, p_media_ids: [asset.id] });
+    assert.equal(blocked.error, null);
+    assert.equal(blocked.data.status, "blocked");
+    await assert.rejects(runCasterMediaCleanup(client, operator, [asset.id]), /denied, disabled or unavailable/);
+  }
+  assert.equal(deleteRequests, 0);
+  printCheck("Disabled, referenced and held candidates could not issue any physical delete");
+
+  phase = "physical orphan deletion and database finalisation";
+  transientStorageFailure = true;
+  await assert.rejects(runCasterMediaCleanup(client, operator, [orphan.id]), /can be retried/);
+  const kept = await assetBucket.download(orphan.path);
+  assert.equal(kept.error, null);
+  assert.equal(sha(Buffer.from(await kept.data.arrayBuffer())), digests.orphan);
+  const withheld = await client.rpc("caster_privacy_media_finish", { p_actor: operator, p_media_id: orphan.id });
+  assert.equal(withheld.error, null);
+  assert.equal(withheld.data.status, "storage_present");
+  transientStorageFailure = false;
+  assert.deepEqual(await runCasterMediaCleanup(client, operator, [orphan.id]), { finalized: 1, alreadyFinalized: 0 });
+  const missing = await assetBucket.download(orphan.path);
+  assert.ok(missing.error && !missing.data);
+  assert.equal(sql("select not exists(select from ironclad_private.caster_application_media where id='" + orphan.id +
+    "') and not exists(select from storage.objects where bucket_id='caster-application-media' and name='" + orphan.path +
+    "') and exists(select from ironclad_private.caster_privacy_media_retirements where media_id='" + orphan.id + "' and completed_at is not null)"), "t");
+  assert.deepEqual(await runCasterMediaCleanup(client, operator, [orphan.id]), { finalized: 0, alreadyFinalized: 1 });
+  assert.equal(deleteRequests, 2);
+  for (const asset of [referenced, held]) {
+    const content = await assetBucket.download(asset.path);
+    assert.equal(content.error, null);
+    assert.equal(sha(Buffer.from(await content.data.arrayBuffer())), digests[asset.kind]);
+  }
+  assert.deepEqual(physical(), [digests.referenced, digests.held].sort());
+  receipt.finalVolumeSha256 = [digests.referenced, digests.held].sort();
+  assert.equal(sql("select count(*)=1 from ironclad_private.caster_privacy_holds where target_id='" + held.application + "' and released_at is null"), "t");
+  sql("update ironclad_private.caster_privacy_control set irreversible_enabled=false where singleton;");
+  assert.equal(sql("select not ironclad_private.caster_privacy_enabled()"), "t");
+  printCheck("Real Storage deleted only the orphan. The held and shared-current assets retain the same bytes, and retry is idempotent");
+  receipt.status = "PASS";
+} catch (error) {
+  receipt.status = "FAIL";
+  receipt.failedAt = phase;
+  const diagnostic = /^ERROR:\s/.test(error.message) ? error.message.replace(/[A-Za-z0-9_-]{28,}/g, "[redacted]") : undefined;
+  console.error(JSON.stringify({ failedAt: phase, category: error.name, diagnostic }));
+  process.exitCode = 1;
+} finally {
+  let released = true;
+  if (stackAttempted) {
+    try { command(cli, ["stop", "--no-backup"], { cwd: workdir, timeout: 90000 }); }
+    catch { released = false; }
+  }
+  if (networkCreated) {
+    try {
+      const exists = command("docker", ["network", "ls", "--filter", "name=^" + network + "$", "--format", "{{.Name}}"]);
+      if (exists === network) command("docker", ["network", "rm", network]);
+      else assert.equal(exists, "");
+    } catch { released = false; }
+  }
+  receipt.isolatedResourcesStopped = released;
+  if (!released) {
+    receipt.status = "FAIL";
+    process.exitCode = 1;
+  }
+  mkdirSync(join(repository, "test-results"), { recursive: true });
+  writeFileSync(join(repository, "test-results/caster-real-storage-evidence.json"), JSON.stringify(receipt, null, 2) + "\n");
+}

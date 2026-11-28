@@ -68,7 +68,7 @@ async function canInviteToWardrobe(sessionId: string, signal: AbortSignal) {
     const response = await fetch("/api/ready/wardrobe", { cache: "no-store", signal });
     if (!response.ok) return false;
     const state = await response.json();
-    return state?.sessionId === sessionId && (state.access === "admin" || state.access === "subscriber");
+    return state?.sessionId === sessionId && (state.access === "admin" || state.access === "caster");
   } catch {
     return false;
   }

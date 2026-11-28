@@ -12,8 +12,9 @@ import { requireCurrentPatch2Admin } from "@/lib/patch2-admin-access";
 import CasterAdminNavigation from "../../CasterAdminNavigation";
 import { casterAdminDate, isCasterApplicationId } from "../../admin-application-contracts";
 import { casterAdminFrame, casterAdminPanel, casterAdminSecondary } from "../../admin-application-styles";
-import { CASTER_MODERATION_PATH, membershipLabels, moderationLabels, type CasterModerationDetail } from "../../moderation-contracts";
+import { CASTER_MODERATION_PATH, membershipLabels, moderationLabels, type CasterModerationDetail, type CasterWardrobeEntitlement } from "../../moderation-contracts";
 import ModerationForm from "./ModerationForm";
+import WardrobeEntitlementForm from "./WardrobeEntitlementForm";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,10 @@ export default async function CasterModerationDetailPage({ params }: { params: P
 
   const { caster, publication, history, publications } = detail;
   const live = !caster.closed && !caster.hidden && caster.membership_status === "active" && publication;
+  const canManageWardrobe = !caster.closed && caster.owner_clerk_user_id !== actor;
+  const wardrobe = canManageWardrobe && await casterRpc<CasterWardrobeEntitlement>("ready_wardrobe_caster_entitlement", {
+    p_actor: actor, p_application_id: applicationId,
+  });
 
   return (
     <main className={casterAdminFrame}>
@@ -86,6 +91,7 @@ export default async function CasterModerationDetailPage({ params }: { params: P
       </section>
 
       {!caster.closed && caster.owner_clerk_user_id !== actor ? <ModerationForm caster={caster} /> : null}
+      {wardrobe && wardrobe.status === "ok" ? <WardrobeEntitlementForm applicationId={applicationId} entitlement={wardrobe} /> : null}
       {!caster.closed && caster.owner_clerk_user_id === actor ? (
         <p className="text-sm text-zinc-300">Your caster record requires a decision from another administrator.</p>
       ) : null}

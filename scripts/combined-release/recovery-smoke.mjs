@@ -142,7 +142,10 @@ export async function checkRecoveryBuild({root,database,port,binary}) {
     assert.equal(invitation.status,404);
     const ready=await fetch(siteOrigin+"/api/ready",{method:"POST",headers:{"content-type":"application/json",Origin:siteOrigin},body:"{}",signal:AbortSignal.timeout(25000)});
     assert.equal(ready.status,404);
+    const wardrobe=await fetch(siteOrigin+"/api/ready/wardrobe",{redirect:"manual",signal:AbortSignal.timeout(25000)});
+    assert.equal(wardrobe.status,404);
     return {tournament:tournament.status,tournamentMedia:mediaPage.status,casterInvite:invitation.status,ready:ready.status,
+      wardrobe:wardrobe.status,
       fixtureReadThroughPostgrest:true,legacyMediaVisible:true,casterMediaSuppressed:true,
       environment:"loopback Next.js with disposable PostgREST and PostgreSQL"};
   } finally {

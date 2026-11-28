@@ -12,6 +12,10 @@ const loadPlayerTournamentDivisionInvitationsMock = vi.hoisted(() => vi.fn());
 const loadPlayerBadgeRevealDashboardStateMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: authMock }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 vi.mock("@/app/dashboard/badge-reveal-actions", () => ({
   acknowledgeBadgeReveal: vi.fn(),
 }));
@@ -71,11 +75,16 @@ vi.mock("@/lib/supabase-server", () => ({
   createAuthenticatedSupabaseClient: createAuthenticatedSupabaseClientMock,
 }));
 
+vi.mock("@/components/dashboard/overview-event-data", () => ({
+  loadDashboardOverviewEvents: vi.fn(async () => ({ events: [], error: false })),
+}));
+
 import PlayerDashboardPage from "@/app/dashboard/page";
 
 describe("Player Dashboard information hierarchy", () => {
   afterEach(cleanup);
   beforeEach(() => {
+    window.history.replaceState(null, "", "/dashboard");
     authMock.mockResolvedValue({ userId: "user_dashboard_hierarchy" });
     createAuthenticatedSupabaseClientMock.mockResolvedValue(
       createDashboardClient()
@@ -115,13 +124,13 @@ describe("Player Dashboard information hierarchy", () => {
   });
 
   it("keeps current competition ahead of statistics, history, utilities, and community", async () => {
-    render(await PlayerDashboardPage());
+    const view = render(await PlayerDashboardPage());
 
     const commandCentre = document.querySelector(
       "main[data-dashboard-command-centre]"
     );
     expect(commandCentre).not.toBeNull();
-    expect(commandCentre).toHaveClass("px-4", "pt-24", "sm:px-6");
+    expect(commandCentre).toHaveClass("px-3", "pt-20", "sm:px-6");
 
     const orderedSections = [
       "header",
@@ -152,24 +161,17 @@ describe("Player Dashboard information hierarchy", () => {
     }
 
     const identity = commandCentre?.querySelector('[data-dashboard-section="identity"]');
-    expect(screen.getByRole("heading", { name: "Player Dashboard" })).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "Dashboard sections" })).toBeVisible();
     expect(identity).toHaveTextContent("Command Centre Player");
     expect(identity).toHaveTextContent("1,420");
     expect(identity).toHaveTextContent("Profile Complete");
     expect(identity).toHaveTextContent("Australia/Sydney");
     expect(screen.getByRole("heading", { name: "Your Competition" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Career History" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Profile & Visibility" })).toBeVisible();
-    expect(screen.getAllByRole("tab")).toHaveLength(2);
-    expect(screen.getByRole("tab", { name: /^Tournaments\s*0$/ })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: /^Championships\s*0$/ })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("tab")).toBeNull();
     expect(commandCentre?.querySelector('[data-dashboard-section="registration-archive"]')).toBeNull();
     expect(screen.queryByRole("button", { name: /Registration Archive/, hidden: true })).not.toBeInTheDocument();
     expect(document.querySelector('[data-registration-presentation="historical"]')).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: /^Championships\s*0$/ }));
-    expect(screen.getByRole("tab", { name: /^Championships\s*0$/ })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("tab", { name: /^Tournaments\s*0$/ }));
-    expect(screen.getByRole("tab", { name: /^Tournaments\s*0$/ })).toHaveAttribute("aria-selected", "true");
     const matchActions = commandCentre?.querySelector('[data-dashboard-surface="match-actions"]');
     const updates = commandCentre?.querySelector('[data-dashboard-surface="notifications"]');
     expect((matchActions?.compareDocumentPosition(updates!) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -180,9 +182,6 @@ describe("Player Dashboard information hierarchy", () => {
     ).toHaveLength(1);
     expect(document.querySelector('[data-profile-visibility-control="public-profile"]')).toBeNull();
     expect(document.querySelector('[data-profile-visibility-control="discord"]')).not.toBeNull();
-    expect(
-      screen.getByRole("link", { name: "View/Edit Profile" })
-    ).toHaveAttribute("href", "/profile");
     expect(
       screen.getByRole("link", { name: "Go to Tournaments" })
     ).toHaveAttribute("href", "/tournaments");
@@ -195,9 +194,24 @@ describe("Player Dashboard information hierarchy", () => {
     expect(
       document.querySelector("[data-dashboard-surface='community-polls']")
     ).not.toBeNull();
+
+    view.unmount();
+    window.history.replaceState(null, "", "/dashboard?section=player-hub");
+    render(await PlayerDashboardPage());
+    expect(screen.getByRole("heading", { name: "Player hub" })).toBeVisible();
+    expect(screen.getByRole("link", { name: /View\/Edit Profile/ })).toHaveAttribute("href", "/profile");
+    const career = document.querySelector('[data-dashboard-section="history"]')?.closest("details");
+    expect(career).toBeInstanceOf(HTMLDetailsElement);
+    if (career instanceof HTMLDetailsElement) career.open = true;
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    expect(screen.getByRole("tab", { name: /^Tournaments\s*0$/ })).toHaveAttribute("aria-selected", "true");
+    const championships = screen.getByRole("tab", { name: /^Championships\s*0$/ });
+    expect(championships).toHaveAttribute("aria-selected", "false");
+    fireEvent.click(championships);
+    expect(championships).toHaveAttribute("aria-selected", "true");
   });
 
-  it("renders only the current bucket while retaining every historical row in the read result", async () => {
+  it("keeps every historical row in a read-only disclosure and current actions on current records", async () => {
     const historical = [
       { id: "completed-record", tournament_title: "Completed historical event", tournaments: { status: "completed" }, tournament_brackets: { launched_at: "2026-08-06T00:00:00.000Z" } },
       { id: "cancelled-record", tournament_title: "Cancelled historical event", tournaments: { status: "cancelled" }, registration_status: "waitlisted", waitlist_offer_status: "offered" },
@@ -211,15 +225,19 @@ describe("Player Dashboard information hierarchy", () => {
 
     render(await PlayerDashboardPage());
 
+    const currentSection = document.querySelector('details[data-dashboard-section="registrations"]');
+    if (currentSection instanceof HTMLDetailsElement) currentSection.open = true;
     expect(screen.getByRole("heading", { name: "Command Centre Cup" })).toBeVisible();
     expect(document.querySelectorAll('[data-registration-presentation="current"]')).toHaveLength(1);
     expect(document.querySelector('[data-dashboard-surface="registration-actions"]')).toBeVisible();
     for (const record of historical) {
-      expect(screen.queryByText(record.tournament_title)).not.toBeInTheDocument();
+      expect(screen.getByText(record.tournament_title).closest("article")).toHaveAttribute("data-registration-presentation", "historical");
       expect(document.getElementById(`registration-${record.id}`)).toBeNull();
     }
-    expect(document.querySelector('[data-dashboard-section="registration-archive"]')).toBeNull();
-    expect(screen.queryByText(/View archive|Hide archive|Registration Archive/)).not.toBeInTheDocument();
+    const archive = document.querySelector("#past-registrations");
+    expect(archive).toHaveTextContent("Past registrations");
+    expect(archive?.querySelectorAll('[data-registration-presentation="historical"]')).toHaveLength(historical.length);
+    expect(archive?.querySelector("[data-dashboard-surface='registration-actions']")).toBeNull();
     expect(client.registrationRows).toEqual(originalRows);
     expect(client.registrationsQuery.eq).toHaveBeenCalledWith("clerk_user_id", "user_dashboard_hierarchy");
   });

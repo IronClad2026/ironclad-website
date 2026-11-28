@@ -5,6 +5,7 @@ import {
   type ReactNode,
 } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PollListSnapshot } from "@/lib/poll-loading";
 
 const authMock = vi.hoisted(() => vi.fn());
 const createAuthenticatedSupabaseClientMock = vi.hoisted(() => vi.fn());
@@ -63,8 +64,16 @@ vi.mock("@/lib/player-polls", () => ({
   loadCommunityPollsForRequest: loadCommunityPollsForRequestMock,
 }));
 
+vi.mock("@/lib/player-showcase/read", () => ({
+  getPlayerShowcaseEnabled: vi.fn(async () => false),
+}));
+
 vi.mock("@/lib/supabase-server", () => ({
   createAuthenticatedSupabaseClient: createAuthenticatedSupabaseClientMock,
+}));
+
+vi.mock("@/components/dashboard/overview-event-data", () => ({
+  loadDashboardOverviewEvents: vi.fn(async () => ({ events: [], error: false })),
 }));
 
 import PlayerDashboardPage from "@/app/dashboard/page";
@@ -82,6 +91,15 @@ const ordinaryNotifications = [
     readAt: null,
   },
 ];
+
+const communityPollSnapshot: PollListSnapshot = {
+  surface: "community",
+  tournamentId: null,
+  public: { status: "not_applicable" },
+  private: { status: "loaded", polls: [] },
+  accountState: "active",
+  viewerContext: { userId: "user_reachability_player", sessionId: null },
+};
 
 describe("dashboard notification reachability", () => {
   beforeEach(() => {
@@ -110,6 +128,7 @@ describe("dashboard notification reachability", () => {
       error: null,
     });
     loadCommunityPollsForRequestMock.mockResolvedValue({
+      snapshot: communityPollSnapshot,
       polls: [],
       error: null,
     });
@@ -128,7 +147,7 @@ describe("dashboard notification reachability", () => {
 
     expect(dashboardNotifications).toHaveLength(1);
     expect(dashboardNotifications[0].props).toEqual({
-      presentation: "competition",
+      presentation: "dashboard-overview",
       notifications: matchNotifications,
       error: null,
     });
@@ -151,6 +170,7 @@ describe("dashboard notification reachability", () => {
     expect(communityPollSections[0].props).toMatchObject({
       surface: "community",
       initialPolls: [],
+      initialSnapshot: communityPollSnapshot,
       initialError: null,
     });
   });
@@ -231,7 +251,7 @@ function findElements(
       matches.push(candidate);
     }
 
-    visit(candidate.props.children as ReactNode);
+    Object.values(candidate.props).forEach((value) => visit(value as ReactNode));
   }
 
   visit(node);

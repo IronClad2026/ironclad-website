@@ -51,8 +51,8 @@ const proxyHandler = proxy as unknown as (
   event: { auth: (() => Promise<typeof identity | { userId: null }>) & { protect: typeof mocks.protect } },
 ) => Promise<Response | undefined>;
 
-const invokeProxy = (path: string, method = "GET") => proxyHandler(
-  new NextRequest(origin + path, { method, headers: { [NOTICE_LAYOUT_HEADER]: "spoofed" } }),
+const invokeProxy = (path: string, method = "GET", headers = {}) => proxyHandler(
+  new NextRequest(origin + path, { method, headers: { [NOTICE_LAYOUT_HEADER]: "spoofed", ...headers } }),
   { auth: Object.assign(mocks.auth, { protect: mocks.protect }) },
 );
 
@@ -225,6 +225,27 @@ describe("live-site request boundary using simulated Clerk authority", () => {
     expect((await invokeProxy(PUBLIC_PROFILE_NOTICE_PATH, "POST"))?.status).toBe(403);
     expect((await invokeProxy("/api/match-proofs/example"))?.status).toBe(403);
     expect((await invokeProxy("/tournaments", "POST"))?.status).toBe(403);
+  });
+
+  it("keeps the independent Wardrobe routes available without extending the competitive notice exception", async () => {
+    for (const [key, value] of Object.entries({
+      VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "staging",
+      NEXT_PUBLIC_SUPABASE_URL: "https://zzbnneprhjicmajpjkdg.supabase.co",
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_example", CLERK_SECRET_KEY: "sk_test_example",
+    })) vi.stubEnv(key, value);
+    for (const [path, method] of [
+      ["/profile/ready", "GET"], ["/api/ready/wardrobe", "POST"],
+      ["/api/ready/wardrobe/assets/tankers_crown/wearable.glb", "GET"],
+    ]) {
+      const response = await invokeProxy(path, method);
+      expect(response?.headers.get("x-middleware-next")).toBe("1");
+      expect(response?.headers.get("cache-control")).toContain("no-store");
+    }
+    expect((await invokeProxy("/dashboard"))?.status).toBe(303);
+    expect((await invokeProxy("/api/match-proofs/example"))?.status).toBe(403);
+    expect((await invokeProxy("/api/ready/wardrobe", "POST", { "next-action": "unexpected" }))?.status).toBe(403);
+    mocks.state.mockResolvedValueOnce({ status: "unavailable" });
+    expect((await invokeProxy("/api/ready/wardrobe", "GET"))?.status).toBe(503);
   });
 
   it.each(["satisfied", "inactive"])("keeps protected navigation working when %s", async (state) => {

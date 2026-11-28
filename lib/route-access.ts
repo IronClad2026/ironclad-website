@@ -52,6 +52,14 @@ export function isSelfAuthenticatedApiPathname(pathname: string) {
   );
 }
 
+export function isIndependentWardrobeRequest(pathname: string, method: string, hasServerAction: boolean) {
+  if (hasServerAction) return false;
+  const read = method === "GET" || method === "HEAD";
+  if (pathname === "/api/ready/wardrobe") return read || method === "POST";
+  return read && (pathname === "/profile/ready" ||
+    /^\/api\/ready\/wardrobe\/assets\/[a-z0-9_]+\/[a-z0-9.-]+$/.test(pathname));
+}
+
 // Only the three implemented route shapes bypass Clerk session protection.
 // Each route must independently authorize its server-to-server partner token.
 function isPartnerCompetitionApiPathname(pathname: string) {

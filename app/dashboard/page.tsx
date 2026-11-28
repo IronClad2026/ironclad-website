@@ -1,6 +1,9 @@
 import { auth } from "@clerk/nextjs/server";
-import { MapPin } from "lucide-react";
+import { ArrowUpRight, Award, ChevronDown, ChevronRight, ClipboardList, Eye, Flag, Images, ListChecks, MapPin, UserRound } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
 import DashboardNotifications from "@/components/DashboardNotifications";
 import DashboardBadgesSection from "@/components/badges/DashboardBadgesSection";
 import DiscordContactVisibilityCard from "@/components/DiscordContactVisibilityCard";
@@ -24,12 +27,19 @@ import {
 } from "@/lib/player-profile";
 import { createAuthenticatedSupabaseClient } from "@/lib/supabase-server";
 import type { TournamentStatus } from "@/lib/tournaments";
+import { isReadyWardrobePilotEnabled } from "@/lib/wardrobe/environment";
 import DashboardIdentity from "@/components/dashboard/DashboardIdentity";
 import DashboardCareerHistory from "@/components/dashboard/DashboardCareerHistory";
 import DashboardRegistrationNavigation from "@/components/dashboard/DashboardRegistrationNavigation";
 import DashboardPerformance from "@/components/dashboard/DashboardPerformance";
+import DashboardOverviewEvent from "@/components/dashboard/DashboardOverviewEvent";
+import { loadDashboardOverviewEvents } from "@/components/dashboard/overview-event-data";
+import { buildDashboardOverviewEvent } from "@/components/dashboard/overview-event-presentation";
 import { EmptyRegistrations, RegistrationCard } from "@/components/dashboard/DashboardRegistrations";
 import { groupDashboardRegistrations, type PlayerRegistration } from "@/components/dashboard/registration-presentation";
+import { getCompetitionPriority, type CompetitionSection } from "@/components/dashboard/competition-presentation";
+import DashboardSections from "./DashboardSections";
+import styles from "./Dashboard.module.css";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +83,7 @@ export default async function PlayerDashboardPage() {
     playerNotifications,
     communityPolls,
     showcaseEnabled,
+    eventState,
   ] =
     await Promise.all([
       supabase
@@ -93,6 +104,7 @@ export default async function PlayerDashboardPage() {
       loadPlayerNotifications(userId, 8, locale),
       loadCommunityPollsForRequest(),
       getPlayerShowcaseEnabled(),
+      loadDashboardOverviewEvents(),
     ]);
 
   if (profileResult.error) {
@@ -114,18 +126,19 @@ export default async function PlayerDashboardPage() {
     tournament_status:
       first(registration.tournaments)?.status ?? "upcoming",
   }));
-  const divisionInvitationState =
+  const [divisionInvitationState, badgeRevealState] = await Promise.all([
     profileResult.error
       ? { status: "error" as const, invitations: [] }
       : !profile
         ? { status: "success" as const, invitations: [] }
-        : await loadPlayerTournamentDivisionInvitations(userId, profile.id);
-  const badgeRevealState = profileResult.error
-    ? { status: "error" as const, code: "award-load-failed" as const }
-    : await loadPlayerBadgeRevealDashboardState(
+        : loadPlayerTournamentDivisionInvitations(userId, profile.id),
+    profileResult.error
+      ? { status: "error" as const, code: "award-load-failed" as const }
+      : loadPlayerBadgeRevealDashboardState(
         supabase,
         profile?.id ?? null
-      );
+      ),
+  ]);
   const badgeLoadError =
     badgeRevealState.status === "error" &&
     badgeRevealState.code === "award-load-failed"
@@ -137,81 +150,124 @@ export default async function PlayerDashboardPage() {
       ? dictionaries.badges.dashboard.loadErrorDescription
       : null;
 
-  const { current: currentRegistrations } =
+  const { current: currentRegistrations, previous: pastRegistrations } =
     groupDashboardRegistrations(registrations);
+  const spotlight = buildDashboardOverviewEvent({
+    notifications: career.error ? [] : career.notifications,
+    registrations: currentRegistrations,
+    events: eventState.events,
+    profileCompleted: profile?.profile_completed === true,
+    t,
+  });
+  const priority = getCompetitionPriority(
+    career.error ? [] : career.notifications,
+    currentRegistrations,
+    divisionInvitationState.invitations,
+  );
+  const sections: CompetitionSection[] = ["registrations", "invitations", "matches"];
+  const competitionOrder = priority
+    ? [priority.section, ...sections.filter(section => section !== priority.section)]
+    : sections;
+  const visibleRegistrations = priority?.registrationId
+    ? [...currentRegistrations].sort((left, right) =>
+      Number(right.id === priority.registrationId) - Number(left.id === priority.registrationId))
+    : currentRegistrations;
+  const competition = {
+    matches: <div id="dashboard-match-actions" className={styles.anchor}><DashboardNotifications
+      key={[locale, ...career.notifications.map(notification => `${notification.id}:${notification.status}`)].join("|")}
+      presentation="dashboard-overview"
+      notifications={career.notifications}
+      error={career.error ? t(career.error === "load-failed"
+        ? "dashboard.career.loadError" : "dashboard.career.partialError") : null}
+    /></div>,
+    registrations: <DashboardDisclosure
+      icon={Flag}
+      title={t("dashboard.competition.registrations")}
+      detail={registrationsResult.error ? undefined : formatDashboardRegistrationCount(currentRegistrations.length, locale, t)}
+      open={priority?.section === "registrations" || Boolean(registrationsResult.error)}
+      name="registrations"
+    >
+      {registrationsResult.error ? (
+        <div className="mt-2"><DashboardError message={t("dashboard.registrations.loadError")} /></div>
+      ) : visibleRegistrations.length === 0 ? (
+        <EmptyRegistrations t={t} />
+      ) : (
+        <div className="mt-2 grid gap-2">
+          {visibleRegistrations.map(registration => (
+            <RegistrationCard key={registration.id} registration={registration} locale={locale} t={t} />
+          ))}
+        </div>
+      )}
+      {pastRegistrations.length > 0 && (
+        <DashboardDisclosure icon={ClipboardList} title={t("dashboard.redesign.pastRegistrations")}
+          detail={formatDashboardRegistrationCount(pastRegistrations.length, locale, t)} id="past-registrations">
+          <div className="grid gap-2">
+            {pastRegistrations.map(registration => (
+              <RegistrationCard key={registration.id} registration={registration} locale={locale} t={t} historical />
+            ))}
+          </div>
+        </DashboardDisclosure>
+      )}
+    </DashboardDisclosure>,
+    invitations: <DashboardDisclosure
+      icon={ClipboardList}
+      title={t("dashboard.competition.invitations")}
+      open={priority?.section === "invitations" || divisionInvitationState.status === "error"}
+    ><PlayerDivisionInvitations
+      invitations={divisionInvitationState.invitations}
+      loadError={divisionInvitationState.status === "error"}
+    /></DashboardDisclosure>,
+  };
+
+  const careerError = career.error ? t(career.error === "load-failed"
+    ? "dashboard.career.loadError" : "dashboard.career.partialError") : null;
 
   return (
     <main
-      className="min-h-screen bg-black bg-cover bg-center bg-fixed px-4 pb-16 pt-24 text-white sm:px-6 sm:pt-28 lg:pb-20 lg:pt-28"
+      className={`${styles.dashboard} min-h-screen px-3 pb-16 pt-20 sm:px-6 sm:pt-24 lg:pb-20`}
       data-dashboard-command-centre
-      style={{
-        backgroundImage:
-          "linear-gradient(180deg,rgba(0,0,0,0.9),rgba(0,0,0,0.76) 44%,rgba(0,0,0,0.94)),linear-gradient(110deg,rgba(0,0,0,0.94),rgba(0,0,0,0.62),rgba(249,115,22,0.12),rgba(0,0,0,0.92)),url('/images/sfondi/7.jpg')",
-        backgroundAttachment: "fixed",
-        backgroundPosition: "center",
-        backgroundRepeat: "no-repeat",
-        backgroundSize: "cover",
-      }}
     >
-      <div className="relative z-10 mx-auto max-w-7xl">
-        <DashboardRegistrationNavigation key={currentRegistrations.map((registration) => registration.id).join("|")} />
-        <DashboardIdentity profile={profile} error={Boolean(profileResult.error)} locale={locale} t={t} showcaseEnabled={showcaseEnabled} />
-
-        <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(280px,0.48fr)]" data-dashboard-section="current-actions">
-          <section className="min-w-0" aria-labelledby="dashboard-competition-title">
-            <div className="mb-4">
-              <h2 id="dashboard-competition-title" className="text-xl font-black tracking-tight text-white sm:text-2xl">
+      <DashboardRegistrationNavigation key={currentRegistrations.map(registration => registration.id).join("|")} />
+      <DashboardSections
+        wardrobeEnabled={isReadyWardrobePilotEnabled()}
+        profileHref={profile ? `/players/${encodeURIComponent(profile.id)}` : null}
+        copy={{
+          navigation: t("dashboard.redesign.sections"),
+          dashboard: t("dashboard.hero.title"),
+          overview: t("dashboard.redesign.overview"),
+          wardrobe: t("dashboard.redesign.wardrobe"),
+          hub: t("dashboard.redesign.hub"),
+          publicProfile: t("dashboard.redesign.publicProfile"),
+          closeWardrobe: t("dashboard.redesign.closeWardrobe"),
+          fullWardrobe: t("dashboard.redesign.fullWardrobe"),
+        }}
+        introduction={<>
+          <DashboardIdentity profile={profile} error={Boolean(profileResult.error)} locale={locale} t={t} />
+          <DashboardOverviewEvent event={spotlight} locale={locale} deadlineFallback={t("dashboard.redesign.spotlight.deadlineFallback")} />
+        </>}
+        overview={<div className={styles.overviewGrid} data-dashboard-section="current-actions">
+          <section className={styles.panel} aria-labelledby="dashboard-competition-title">
+            <div className={styles.panelHeading}>
+              <h2 id="dashboard-competition-title">
                 {t("dashboard.competition.title")}
               </h2>
+              <Link
+                href="/tournaments"
+                className={styles.textAction}
+              >
+                {t("dashboard.profile.goTournaments")} <ArrowUpRight size={14} aria-hidden="true" />
+              </Link>
             </div>
-            <DashboardNotifications
-              key={[
-                locale,
-                ...career.notifications.map(
-                  (notification) => `${notification.id}:${notification.status}`
-                ),
-              ].join("|")}
-              presentation="competition"
-              notifications={career.notifications}
-              error={
-                career.error
-                  ? t(
-                      career.error === "load-failed"
-                        ? "dashboard.career.loadError"
-                        : "dashboard.career.partialError"
-                    )
-                  : null
-              }
-            />
-            <section className="mt-5" data-dashboard-section="registrations" aria-labelledby="dashboard-registrations-title">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 id="dashboard-registrations-title" className="text-base font-bold text-zinc-200">
-                  {t("dashboard.competition.registrations")}
-                </h3>
-                {!registrationsResult.error && (
-                  <p className="text-xs text-zinc-400">
-                    {formatDashboardRegistrationCount(currentRegistrations.length, locale, t)}
-                  </p>
-                )}
-              </div>
-              {registrationsResult.error ? (
-                <div className="mt-3"><DashboardError message={t("dashboard.registrations.loadError")} /></div>
-              ) : currentRegistrations.length === 0 ? (
-                <EmptyRegistrations t={t} />
-              ) : (
-                <div className="mt-3 grid gap-3">
-                  {currentRegistrations.map((registration) => (
-                    <RegistrationCard key={registration.id} registration={registration} locale={locale} t={t} />
-                  ))}
+            <div>
+              {competitionOrder.map(section => (
+                <div key={section} data-competition-group={section}
+                  className={priority?.section === section ? styles.priority : undefined}>
+                  {competition[section]}
                 </div>
-              )}
-            </section>
-            <PlayerDivisionInvitations
-              invitations={divisionInvitationState.invitations}
-              loadError={divisionInvitationState.status === "error"}
-            />
+              ))}
+            </div>
           </section>
-          <aside className="min-w-0" aria-label={t("dashboard.competition.updates")}>
+          <aside id="player-notifications" className={`${styles.anchor} ${styles.updates}`} aria-label={t("dashboard.competition.updates")}>
             <InAppNotificationCenter
               key={[
                 locale,
@@ -233,72 +289,100 @@ export default async function PlayerDashboardPage() {
               error={playerNotifications.error}
             />
           </aside>
-        </div>
+        </div>}
+        hub={<div className={styles.hub}>
+          <h1 className={styles.viewHeading}>{t("dashboard.redesign.hub")}</h1>
+          {career.error
+            ? <DashboardError message={careerError ?? t("dashboard.career.loadError")} />
+            : <DashboardPerformance statistics={career.statistics} locale={locale} t={t} />}
+          <div className={styles.hubGrid}>
+            <section className={styles.panel} aria-labelledby="dashboard-career-community">
+              <div className={styles.panelHeading}><h2 id="dashboard-career-community">{t("dashboard.redesign.careerCommunity")}</h2></div>
+              <DashboardDisclosure icon={Flag} title={t("dashboard.career.title")} description={t("dashboard.redesign.careerDescription")}>
+                <DashboardCareerHistory matches={career.matchHistory} champions={career.champions} loadError={careerError} />
+              </DashboardDisclosure>
+              <DashboardDisclosure icon={Award} title={t("dashboard.redesign.badges")} description={t("dashboard.redesign.badgesDescription")}>
+                <DashboardBadgesSection
+              badgeData={badgeRevealState.status === "success" ? badgeRevealState.badgeData : null}
+              pendingReveals={badgeRevealState.status === "success" ? badgeRevealState.pendingReveals : []}
+              acknowledgeRevealAction={acknowledgeBadgeReveal}
+              loadError={badgeLoadError}
+              revealLoadError={badgeRevealLoadError}
+              dictionary={dictionaries.badges}
+              locale={locale}
+                />
+              </DashboardDisclosure>
 
-        {!career.error && (
-          <DashboardPerformance
-            statistics={career.statistics}
-            locale={locale}
-            t={t}
-          />
-        )}
-
-        <DashboardBadgesSection
-          badgeData={
-            badgeRevealState.status === "success"
-              ? badgeRevealState.badgeData
-              : null
-          }
-          pendingReveals={
-            badgeRevealState.status === "success"
-              ? badgeRevealState.pendingReveals
-              : []
-          }
-          acknowledgeRevealAction={acknowledgeBadgeReveal}
-          loadError={badgeLoadError}
-          revealLoadError={badgeRevealLoadError}
-          dictionary={dictionaries.badges}
-          locale={locale}
-        />
-
-        <DashboardCareerHistory
-          matches={career.matchHistory}
-          champions={career.champions}
-          loadError={career.error ? t(
-            career.error === "load-failed"
-              ? "dashboard.career.loadError"
-              : "dashboard.career.partialError"
-          ) : null}
-        />
-        <div
-          id="community-polls"
-          className="mt-8 scroll-mt-28"
-          data-dashboard-section="community"
-        >
-          <PollsAndDecisions
-            surface="community"
-            density="compact"
-            initialPolls={communityPolls.polls}
-            initialSnapshot={communityPolls.snapshot}
-            initialError={communityPolls.error}
-          />
-        </div>
-
-        {profile && (
-          <section className="mt-8" aria-labelledby="dashboard-visibility-title" data-dashboard-section="profile-visibility">
-            <h2 id="dashboard-visibility-title" className="text-xl font-bold text-white sm:text-2xl">
-              {t("dashboard.utilities.title")}
-            </h2>
-            <div className="mt-4 grid gap-3 md:grid-cols-2">
-              <DiscordContactVisibilityCard
-                initialEnabled={Boolean(profile.discord_public_enabled)}
-                hasDiscordUsername={Boolean(profile.discord_username?.trim())}
-              />
-            </div>
-          </section>
-        )}
-      </div>
+              <DashboardDisclosure icon={ListChecks} title={t("dashboard.redesign.polls")} description={t("dashboard.redesign.pollsDescription")}>
+                <div id="community-polls" className={styles.anchor} data-dashboard-section="community">
+                  <PollsAndDecisions
+                surface="community"
+                density="compact"
+                initialPolls={communityPolls.polls}
+                initialSnapshot={communityPolls.snapshot}
+                initialError={communityPolls.error}
+                  />
+                </div>
+              </DashboardDisclosure>
+            </section>
+            <section className={styles.panel} aria-labelledby="dashboard-profile-settings">
+              <div className={styles.panelHeading}><h2 id="dashboard-profile-settings">{t("dashboard.redesign.profileSettings")}</h2></div>
+              <DashboardLink icon={UserRound} href="/profile" title={t(profile?.profile_completed ? "dashboard.profile.viewEdit" : "dashboard.profile.complete")} description={t("dashboard.redesign.profileDescription")} />
+              {showcaseEnabled && <DashboardLink icon={Images} href="/dashboard/showcase" title={t("showcase.manage")} description={t("dashboard.redesign.showcaseDescription")} />}
+              {profile && <DashboardDisclosure icon={Eye} title={t("dashboard.utilities.title")} description={t("dashboard.redesign.visibilityDescription")}>
+                <div id="dashboard-visibility" className={styles.anchor} data-dashboard-section="profile-visibility">
+                  <DiscordContactVisibilityCard
+                    initialEnabled={Boolean(profile.discord_public_enabled)}
+                    hasDiscordUsername={Boolean(profile.discord_username?.trim())}
+                  />
+                </div>
+              </DashboardDisclosure>}
+            </section>
+          </div>
+        </div>}
+      />
     </main>
+  );
+}
+
+function DashboardDisclosure({ icon: Icon, title, description, detail, name, id, open, children }: {
+  icon: LucideIcon;
+  title: string;
+  description?: string;
+  detail?: string;
+  name?: string;
+  id?: string;
+  open?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details id={id} className={`${styles.disclosure} ${id ? styles.anchor : ""}`} open={open} data-dashboard-section={name}>
+      <summary className={styles.row}>
+        <Icon aria-hidden size={17} className={styles.rowIcon} />
+        <span className={styles.rowTitle}>
+          <strong>{title}</strong>
+          {description && <small>{description}</small>}
+        </span>
+        {detail && <small>{detail}</small>}
+        <ChevronDown aria-hidden size={15} className={styles.chevron} />
+      </summary>
+      <div className={styles.disclosureBody}>{children}</div>
+    </details>
+  );
+}
+
+function DashboardLink({ icon: Icon, title, description, href }: {
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  href: string;
+}) {
+  return (
+    <Link href={href} className={styles.row} prefetch={false}>
+      <Icon aria-hidden size={17} className={styles.rowIcon} />
+      <span className={styles.rowTitle}><strong>{title}</strong><small>{description}</small></span>
+      <ChevronRight aria-hidden size={15} className={styles.chevron} />
+    </Link>
   );
 }
 

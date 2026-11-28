@@ -29,6 +29,10 @@ const nativeFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);
   const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+  if (url.origin === location.origin && url.pathname === "/api/ready/wardrobe" && method === "GET" &&
+    parameters().get("surface") === "dashboard" && parameters().has("wardrobePilot")) {
+    return Promise.resolve(Response.json({ access: "locked", sessionId: "sess_ui_fixture", itemIds: [] }));
+  }
   if (url.origin === location.origin && url.pathname === "/api/polls" && method === "GET") {
     const surface = url.searchParams.get("surface");
     const tournamentId = url.searchParams.get("tournamentId");
@@ -125,7 +129,17 @@ export async function createAuthenticatedSupabaseClient() {
 export const loadPlayerCareerDashboard = async () => careerFixture();
 export const loadPlayerNotifications = async () => ({ notifications: notificationFixture(), totalCount: notificationFixture().length, unreadCount: notificationFixture().length, error: null });
 export const loadCommunityPollsForRequest = async () => ({ polls: [], error: null });
-export const getPlayerShowcaseEnabled = async () => false;
+export const getPlayerShowcaseEnabled = async () => parameters().has("showcase");
+export const isReadyWardrobePilotEnabled = () => parameters().has("wardrobePilot");
+export const loadDashboardOverviewEvents = async () => ({
+  error: false,
+  events: parameters().has("spotlight") ? [{
+    id: "fixture-event", slug: "fixture-event-1", title: "IronClad Open 1", bannerImageUrl: null,
+    status: "registration_open", registrationEnabled: true, registrationOpenAt: null,
+    registrationCloseAt: "2099-01-01T00:00:00.000Z", startDate: null,
+    brackets: [{ id: "fixture-bracket-0", launchedAt: null, notHeld: false }],
+  }] : [],
+});
 export const loadPlayerTournamentDivisionInvitations = async () => ({ status: "success", invitations: parameters().has("empty") ? [] : [
   { id: "fixture-invitation", status: parameters().has("accepted") ? "accepted" : "pending", createdAt: fixtureDate, invalidationReason: null, targetTournamentId: fixturePlayerId, targetTournamentSlug: "fixture-event-2", targetTournamentTitle: "IronClad Open 2", targetDivisionName: "Academy" },
 ] });
