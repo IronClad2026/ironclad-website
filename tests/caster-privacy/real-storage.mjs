@@ -73,21 +73,35 @@ const safeCommandFailures = [
   ["local-config-invalid", /failed to (?:read|parse|load) config|invalid config|unknown flag|invalid.*network/i],
 ];
 const syntheticFixturePhases = ["lifecycle-helpers", "legal-registry", "legacy-history", "retention-history"];
+const storageFixturePhases = ["privacy-operator", "applications", "memberships-and-profile", "media-rows", "published-reference", "retirement-and-hold"];
 const knownSqlPermissionObjects = new Set([
   "session_replication_role", "realtime", "messages", "realtime.messages", "storage", "storage.objects",
   "public", "legal_documents", "registration_acceptances", "account_legal_acceptances", "ironclad_private",
   "authenticator", "extensions", "supabase_migrations", "schema_migrations", "supabase_migrations.schema_migrations",
 ]);
+const knownStorageColumns = new Set([
+  "application_id", "avatar", "bio", "clerk_user_id", "content_type", "created_at", "display_name", "draft", "experience",
+  "gallery", "games", "granted_at", "granted_by", "id", "in_game_name", "invitation_id", "kind", "languages", "links",
+  "object_path", "owner_clerk_user_id", "publication_id", "published_at", "size", "slug", "state", "status", "subject_digest",
+  "unreferenced_since", "updated_at", "verification_reference", "version", "videos",
+]);
+const knownStorageRelations = new Set([
+  "caster_application_media", "caster_applications", "caster_memberships", "caster_privacy_holds",
+  "caster_privacy_media_retirements", "caster_profile_revisions", "caster_profiles", "patch2_staff_authorizations", "players",
+]);
 
 function safeSqlDiagnostic(diagnostic) {
   const state = diagnostic.match(/^ERROR:\s+([A-Z0-9]{5}):/m)?.[1];
   const permission = diagnostic.match(/^ERROR:\s+42501:\s+(?:permission denied for|must be owner of)\s+(function|schema|relation|table|parameter|role)\s+"?([a-z][a-z0-9_.]{0,79})"?[ \r\n(]/m);
+  const required = diagnostic.match(/^ERROR:\s+23502:\s+null value in column "([a-z][a-z0-9_]{0,62})" of relation "([a-z][a-z0-9_]{0,62})"/m);
   const fixturePhase = diagnostic.match(/^LOCAL_FIXTURE_PHASE=([a-z-]+)$/gm)?.at(-1)?.split("=")[1];
   return {
     sqlState: state,
     permissionKind: permission?.[1],
     sqlObject: knownSqlPermissionObjects.has(permission?.[2]) ? permission[2] : undefined,
-    fixturePhase: syntheticFixturePhases.includes(fixturePhase) ? fixturePhase : undefined,
+    missingColumn: knownStorageColumns.has(required?.[1]) ? required[1] : undefined,
+    relation: knownStorageRelations.has(required?.[2]) ? required[2] : undefined,
+    fixturePhase: [...syntheticFixturePhases, ...storageFixturePhases].includes(fixturePhase) ? fixturePhase : undefined,
   };
 }
 
@@ -170,21 +184,41 @@ function verifiedLocalJwt(jwt, role, signingKey) {
 }
 
 function seedSource() {
-  // Reuse the production-shaped SQL fixture. Its simulated storage metadata
-  // insert is deliberately replaced by actual API uploads in this test.
-  const fixture = readFileSync(new URL("../database/caster-privacy-retention.sql", import.meta.url), "utf8").replaceAll("\r\n", "\n");
-  const boundary = fixture.indexOf("\ndo $fixture$");
-  assert.ok(boundary > 0);
-  const fakeUploads = /^insert into storage\.objects\(bucket_id,name\)[\s\S]+? assets\(app_id,asset_id\);\n/m;
-  assert.match(fixture.slice(0, boundary), fakeUploads);
-  return fixture.slice(0, boundary).replace(fakeUploads, "") + [
-    "",
-    "insert into ironclad_private.caster_applications(id,owner_clerk_user_id,status,draft)",
-    "values (pg_temp.cp_id(23),'user_CasterPrivacyHeld','draft','{}');",
+  const player = literal(localId(1));
+  const activeApp = literal(referenced.application);
+  const heldApp = literal(held.application);
+  const publishedRevision = literal(localId(43));
+  const mediaRows = assets.map(({ id, application, path }) =>
+    "(" + [literal(id), literal(application), "'avatar'", literal(path), "'image/webp'", "1024", "'ready'"].join(",") + ")");
+  return [
+    "begin;",
+    "set local request.jwt.claims = '{\"role\":\"service_role\"}';",
+    "\\echo LOCAL_FIXTURE_PHASE=privacy-operator",
+    // Patch 2's cleanup RPC requires verified-active-player for the operator.
+    // Neither synthetic caster applicant has a Player record.
+    "insert into public.players(id,clerk_user_id,display_name,in_game_name,profile_completed,current_elo)",
+    "values (" + player + "," + literal(operator) + ",'Synthetic Privacy Operator','Synthetic Privacy Operator',false,1000);",
+    "insert into ironclad_private.patch2_staff_authorizations(subject_digest,verification_reference)",
+    "values (sha256(convert_to(" + literal(operator) + ",'UTF8')),'disposable Storage acceptance operator');",
+    "\\echo LOCAL_FIXTURE_PHASE=applications",
+    "insert into ironclad_private.caster_applications(id,owner_clerk_user_id,status,draft,created_at,updated_at)",
+    "values (" + activeApp + ",'user_CasterPrivacyActive','approved',jsonb_build_object('avatar'," + literal(referenced.id) + "),now(),now()),",
+    "(" + heldApp + ",'user_CasterPrivacyHeld','approved','{}',now(),now());",
+    "\\echo LOCAL_FIXTURE_PHASE=memberships-and-profile",
+    "insert into ironclad_private.caster_memberships(application_id,status,granted_by,granted_at)",
+    "values (" + activeApp + ",'active'," + literal(operator) + ",now());",
+    "insert into ironclad_private.caster_profiles(application_id,draft,version) values (" + activeApp + ",'{}',1);",
+    "\\echo LOCAL_FIXTURE_PHASE=media-rows",
     "insert into ironclad_private.caster_application_media(id,application_id,kind,object_path,content_type,size,state)",
-    "values(pg_temp.cp_id(36),pg_temp.cp_id(23),'avatar',pg_temp.cp_id(23)::text || '/' || pg_temp.cp_id(36)::text || '.webp','image/webp',1024,'ready');",
-    "update ironclad_private.caster_privacy_media_retirements set unreferenced_since=now()-interval '31 days' where media_id=pg_temp.cp_id(36);",
-    "select ironclad_private.caster_privacy_place_hold('application',pg_temp.cp_id(23),'LOCALSTORAGETEST','appeal',clock_timestamp()+interval '7 days');",
+    "values " + mediaRows.join(",") + ";",
+    "\\echo LOCAL_FIXTURE_PHASE=published-reference",
+    "insert into ironclad_private.caster_profile_revisions(id,application_id,version,display_name,avatar,languages,games,bio,experience,links,videos,gallery,published_at)",
+    "values (" + publishedRevision + "," + activeApp + ",1,'Synthetic published caster'," + literal(referenced.id) + ",'[\"en\"]','[]','{}','','[]','[]','{}',now());",
+    "update ironclad_private.caster_profiles set slug='synthetic-storage-proof',publication_id=" + publishedRevision + " where application_id=" + activeApp + ";",
+    "\\echo LOCAL_FIXTURE_PHASE=retirement-and-hold",
+    "update ironclad_private.caster_privacy_media_retirements set unreferenced_since=now()-interval '31 days'",
+    "where media_id in (" + literal(orphan.id) + "," + literal(held.id) + ");",
+    "select ironclad_private.caster_privacy_place_hold('application'," + heldApp + ",'LOCALSTORAGETEST','appeal',clock_timestamp()+interval '7 days');",
     "commit;",
   ].join("\n");
 }
