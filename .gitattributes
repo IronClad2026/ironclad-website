@@ -1,3 +1,4 @@
 public/documents-rules-ppa/*.pdf binary
+public/documents-rules-ppa/ironclad-caster-programme-notice-v1.4.html -text
 scripts/legal-successor/*.mjs text eol=lf
 docs/legal-drafts/p03-privacy-v1.3/*.pdf binary

@@ -28,8 +28,8 @@ export function withArchivedPrivacy13Runtime<T>(run: (directory: string) => T): 
       ...delivery.documents.map(document => `public${document.publicPath}`),
     ]);
     const archivedAssertions = new Map([
-      ["tests/unit/legal-p03-privacy-readiness.test.ts", `${archived}-readiness-test.txt`],
-      ["tests/unit/p03-release/privacy-readiness.test.ts", `${archived}-readiness-gate-test.txt`],
+      ["tests/unit/legal-p03-privacy-readiness.test.ts", "tests/fixtures/archived-privacy-runtime/privacy-v1.3-readiness-test.txt"],
+      ["tests/unit/p03-release/privacy-readiness.test.ts", "tests/fixtures/archived-privacy-runtime/privacy-v1.3-readiness-gate-test.txt"],
     ]);
     for (const file of files) {
       if (file === "content/legal-document-delivery.json") continue;

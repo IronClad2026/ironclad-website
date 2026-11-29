@@ -11,7 +11,7 @@ import { localClient, localPsqlArgument } from "../p03-db/local-pg.mjs";
 import { buildAtomicMigrationSql as p03Sql } from "../p03-db/package.mjs";
 import { buildAtomicMigrationSql as consolidatedSql, catalogQuery, expectedFunctions } from "../consolidated-db/package.mjs";
 import { buildPostDeploymentSql } from "../consolidated-db/post-deployment.mjs";
-import { buildProductionLegalSql } from "../consolidated-legal/publication.mjs";
+import { buildArchivedGoverningFixtureSql } from "../legal-successor/archived-governing-rehearsal.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (file) => readFileSync(path.join(root, file), "utf8");
@@ -62,7 +62,7 @@ const baselineSql = [
   `select set_config('ironclad.release_project_ref',${literal(options.projectRef)},false),
     set_config('ironclad.release_candidate_sha',${literal(candidateSha)},false),
     set_config('ironclad.release_app_verified_sha',${literal(candidateSha)},false);`,
-  buildProductionLegalSql({ ...options, apply: true, authorization: "Release the approved candidate to Production." }),
+  buildArchivedGoverningFixtureSql({ ...options, apply: true, authorization: "Release the approved candidate to Production." }),
   buildPostDeploymentSql(options),
 ].join("\n");
 await run(baselineSql);

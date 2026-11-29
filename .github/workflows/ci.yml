@@ -151,8 +151,8 @@ jobs:
         run: node scripts/consolidated-release/cli.mjs check-source
       - name: Check exact legal publication package without publishing
         run: |
-          node scripts/consolidated-legal/publication.mjs check
-          node scripts/legal-successor/prepare-caster-ready-privacy-v1.4.mjs --check
+          node --input-type=module -e 'import { validateArchivedGoverningFixture } from "./scripts/legal-successor/archived-governing-rehearsal.mjs"; validateArchivedGoverningFixture();'
+          node scripts/legal-successor/privacy-v1.4-publication.mjs check --project-ref nsyjtqpvyxlzyujlbzos --candidate-sha "$(git rev-parse HEAD)"
       - name: Verify deliberate Caster Storage cleanup lifecycle
         run: node --test tests/caster-privacy/media-cleanup.mjs
       - name: Check offline release gates and fail-closed Preview and media boundaries
@@ -238,7 +238,9 @@ jobs:
           node scripts/p03-db/retention.mjs /usr/lib/postgresql/17/bin/psql
           node scripts/p03-db/retention-concurrency.mjs /usr/lib/postgresql/17/bin/psql
       - name: Rehearse prepared privacy publication transaction
-        run: node scripts/legal-successor/rehearse-p03-privacy.mjs /usr/lib/postgresql/17/bin/psql
+        run: |
+          node scripts/legal-successor/rehearse-p03-privacy.mjs /usr/lib/postgresql/17/bin/psql
+          node scripts/legal-successor/rehearse-privacy-v1.4.mjs /usr/lib/postgresql/17/bin/psql
       - name: Announcement rich-document persistence and permissions
         run: node scripts/announcements/database.mjs /usr/lib/postgresql/17/bin/psql
       - name: Build the combined recovery application with isolated fixture configuration

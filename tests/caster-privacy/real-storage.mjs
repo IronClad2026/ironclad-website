@@ -11,7 +11,7 @@ import { buildAtomicMigrationSql as p03Sql } from "../../scripts/p03-db/package.
 import { buildAtomicMigrationSql as consolidatedSql, catalogQuery as reviewedProductionFunctions,
   expectedFunctions } from "../../scripts/consolidated-db/package.mjs";
 import { buildPostDeploymentSql } from "../../scripts/consolidated-db/post-deployment.mjs";
-import { buildProductionLegalSql } from "../../scripts/consolidated-legal/publication.mjs";
+import { buildArchivedGoverningFixtureSql } from "../../scripts/legal-successor/archived-governing-rehearsal.mjs";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const source = (path) => readFileSync(join(repository, path), "utf8").replaceAll("\r\n", "\n");
@@ -271,7 +271,7 @@ function replayReleasedSchema() {
     "set_config('ironclad.release_candidate_sha'," + literal(packageIdentity.candidateSha) + ",false)," +
     "set_config('ironclad.release_app_verified_sha'," + literal(packageIdentity.candidateSha) + ",false);\n";
   phase = "run reviewed legal package over exclusively synthetic rows";
-  sql(localAttestation + buildProductionLegalSql({ ...packageIdentity, apply: true, authorization: "Release the approved candidate to Production." }));
+  sql(localAttestation + buildArchivedGoverningFixtureSql({ ...packageIdentity, apply: true, authorization: "Release the approved candidate to Production." }));
   phase = "run the reviewed postdeployment schema package";
   sql(localAttestation + buildPostDeploymentSql(packageIdentity));
 

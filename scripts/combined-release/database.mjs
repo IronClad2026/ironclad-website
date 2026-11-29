@@ -6,7 +6,7 @@ import { localClient, localPsqlArgument } from "../p03-db/local-pg.mjs";
 import { buildAtomicMigrationSql as p03Sql } from "../p03-db/package.mjs";
 import { buildAtomicMigrationSql as consolidatedSql, catalogQuery as reviewedProductionFunctions, expectedFunctions } from "../consolidated-db/package.mjs";
 import { buildPostDeploymentSql } from "../consolidated-db/post-deployment.mjs";
-import { buildProductionLegalSql } from "../consolidated-legal/publication.mjs";
+import { buildArchivedGoverningFixtureSql } from "../legal-successor/archived-governing-rehearsal.mjs";
 import { checkRecoveryBuild, recoveryMediaFixture } from "./recovery-smoke.mjs";
 import { proveWriteFence } from "./write-fence-proof.mjs";
 
@@ -171,7 +171,7 @@ try {
     `select set_config('ironclad.release_project_ref',${literal(approvedPackage.projectRef)},false),
     set_config('ironclad.release_candidate_sha',${literal(approvedPackage.candidateSha)},false),
     set_config('ironclad.release_app_verified_sha',${literal(approvedPackage.candidateSha)},false);`,
-    buildProductionLegalSql({...approvedPackage,apply:true,authorization:"Release the approved candidate to Production."}),
+    buildArchivedGoverningFixtureSql({...approvedPackage,apply:true,authorization:"Release the approved candidate to Production."}),
     buildPostDeploymentSql(approvedPackage),].join("\n"));
   assert.equal(await run("select count(*)::integer from supabase_migrations.schema_migrations"),"160");
   out.checks.push("Reused 153-migration 320-function reviewed Production baseline and synthetic legal/competition upgrade to 160 receipts");
