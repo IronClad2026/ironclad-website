@@ -7,7 +7,8 @@ import { CASTER_SIGN_IN_PATH, CASTER_STUDIO_PATH } from "@/lib/caster/routes";
 import { isCasterPostOrigin, readSmallCasterBody } from "@/lib/caster/server";
 
 const HEADERS = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
-const FIELDS = ["termsDocumentId", "privacyDocumentId", "termsAccepted", "privacyAcknowledged"];
+const REQUIRED_FIELDS = ["termsDocumentId", "privacyDocumentId", "privacyAcknowledged"];
+const FIELDS = [...REQUIRED_FIELDS, "termsAccepted"];
 
 export async function POST(request: Request) {
   const origin = getCasterInvitationOrigin();
@@ -26,7 +27,8 @@ export async function POST(request: Request) {
 
     const body = await readSmallCasterBody(request, 2_048);
     const form = new URLSearchParams(body ?? "");
-    const result = body !== null && FIELDS.every((field) => form.getAll(field).length === 1) &&
+    const result = body !== null && REQUIRED_FIELDS.every((field) => form.getAll(field).length === 1) &&
+      form.getAll("termsAccepted").length <= 1 &&
       [...form.keys()].every((field) => FIELDS.includes(field))
       ? await recordCurrentAccountLegalAcceptance(userId, form, "caster")
       : "acceptance-required";

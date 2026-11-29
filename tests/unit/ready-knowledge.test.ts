@@ -27,7 +27,7 @@ describe("Ready answers with approved sources", () => {
     ["prizes", /published Prize Terms/, "Agreement v3.2", "13.1"],
     ["rules", /rules hub/, "IronClad Competition Rules", "Official Documents"],
     ["terms", /use of the IronClad platform/, "Terms of Service v1.1", "§§ 2 and 4"],
-    ["privacy", /private operational information/, "Privacy Policy v1.3", "§§ 11 and 13"],
+    ["privacy", /private operational information/, "Privacy Policy v1.4", "§§ 11 and 13"],
     ["agreement", /conditions for taking part/, "Agreement v3.2", "§§ 1–2"],
     ["governing-versions", /recorded document versions/, "Rulebook v3.2", "21.3"],
     ["discord", /optional for registration/, "Rulebook v3.2", "4.8"],
@@ -103,7 +103,7 @@ describe("Ready answers with approved sources", () => {
         version: document.version, url: document.publicPath, status: "published-current",
       });
     }
-    expect(answerKnowledgeTopic("privacy").sources?.[0].url).toBe("/documents-rules-ppa/ironclad-privacy-policy-v1.3.pdf");
+    expect(answerKnowledgeTopic("privacy").sources?.[0].url).toBe("/documents-rules-ppa/ironclad-privacy-policy-v1.4.pdf");
   });
 
   it.each([

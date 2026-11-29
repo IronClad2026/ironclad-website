@@ -1,6 +1,7 @@
 import "server-only";
 
 import { auth } from "@clerk/nextjs/server";
+import privacy14Release from "@/content/legal-privacy-v1.4-release.json";
 import rawLegalSuccessorRelease from "@/content/legal-successor-release.json";
 import { legalCorpus } from "@/lib/legal-corpus-publication";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
@@ -32,6 +33,7 @@ export type AccountLegalGateState =
       status: "required";
       terms: AccountLegalGateDocument;
       privacy: AccountLegalGateDocument;
+      termsPreviouslyAccepted?: true;
     };
 
 export type AccountLegalRuntimeState = {
@@ -67,6 +69,16 @@ type DeployedLegalDocumentPair = {
 type LegalReleaseTransition = {
   predecessor: DeployedLegalDocumentPair;
   successor: DeployedLegalDocumentPair;
+};
+
+type EffectiveLegalDocumentPair = {
+  terms: EffectiveLegalDocument;
+  privacy: EffectiveLegalDocument;
+};
+
+type VerifiedLegalRelease = {
+  trustedOrigins: readonly string[];
+  transition: LegalReleaseTransition;
 };
 
 export async function loadAccountLegalGateState(): Promise<AccountLegalGateState> {
@@ -114,29 +126,8 @@ async function loadLegalRuntimeStateForSubject(
     return anonymousRuntime();
   }
 
-  const trustedLegalOrigins = readTrustedLegalOrigins();
-
-  if (!trustedLegalOrigins) {
-    console.error("Account legal gate document origin was invalid.");
-    return unavailableRuntime(userId);
-  }
-
-  const releaseTransition = readLegalReleaseTransition(trustedLegalOrigins);
-
-  if (!releaseTransition) {
-    console.error("Account legal gate release transition was invalid.");
-    return unavailableRuntime(userId);
-  }
-
-  const bundledDocuments = readBundledDocumentPair(
-    trustedLegalOrigins,
-    releaseTransition.successor
-  );
-
-  if (!bundledDocuments) {
-    console.error("Account legal gate deployed document set was invalid.");
-    return unavailableRuntime(userId);
-  }
+  const release = readVerifiedLegalRelease();
+  if (!release) return unavailableRuntime(userId);
 
   let supabase: ReturnType<typeof createSupabaseAdminClient>;
 
@@ -147,48 +138,8 @@ async function loadLegalRuntimeStateForSubject(
     return unavailableRuntime(userId);
   }
 
-  let documentResult: { data: unknown; error: unknown };
-
-  try {
-    documentResult = await withLegalLookupDeadline((signal) =>
-      supabase
-        .from("legal_documents")
-        .select(
-          "id, document_kind, version, immutable_url, status, effective_at, sha256"
-        )
-        .eq("status", "effective")
-        .in("document_kind", ["terms", "privacy"])
-        .abortSignal(signal)
-    );
-  } catch {
-    console.error("Account legal gate document lookup failed unexpectedly.");
-    return unavailableRuntime(userId);
-  }
-
-  if (documentResult.error) {
-    console.error("Account legal gate document lookup failed.");
-    return unavailableRuntime(userId);
-  }
-
-  const documents = parseEffectiveDocumentPair(
-    documentResult.data,
-    trustedLegalOrigins
-  );
-
-  if (!documents) {
-    console.error("Account legal gate document set was invalid.");
-    return unavailableRuntime(userId);
-  }
-
-  const approvedDocuments = selectApprovedEffectivePair(
-    releaseTransition,
-    documents
-  );
-
-  if (!approvedDocuments) {
-    console.error("Account legal gate document sources were not aligned.");
-    return unavailableRuntime(userId);
-  }
+  const documents = await readVerifiedEffectiveDocuments(supabase, release);
+  if (!documents) return unavailableRuntime(userId);
 
   if (!userId) {
     return {
@@ -240,14 +191,123 @@ async function loadLegalRuntimeStateForSubject(
     return unavailableRuntime(userId);
   }
 
+  const priorTerms = allowsPrivacyOnlyAcknowledgement(release, documents)
+    ? await readPriorTermsAcceptance(supabase, userId, documents.terms) : "acceptance-required";
+  if (priorTerms === "unavailable") return unavailableRuntime(userId);
+
   return {
     accountGate: {
       status: "required",
       terms: presentDocument(documents.terms),
       privacy: presentDocument(documents.privacy),
+      ...(priorTerms === "verified" ? { termsPreviouslyAccepted: true } : {}),
     },
     analyticsAvailable: true,
   };
+}
+
+function readVerifiedLegalRelease(): VerifiedLegalRelease | null {
+  const trustedOrigins = readTrustedLegalOrigins();
+  if (!trustedOrigins) {
+    console.error("Account legal gate document origin was invalid.");
+    return null;
+  }
+  const transition = readLegalReleaseTransition(trustedOrigins);
+  if (!transition) {
+    console.error("Account legal gate release transition was invalid.");
+    return null;
+  }
+  if (!readBundledDocumentPair(trustedOrigins, transition.successor)) {
+    console.error("Account legal gate deployed document set was invalid.");
+    return null;
+  }
+  return { trustedOrigins, transition };
+}
+
+async function readVerifiedEffectiveDocuments(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
+  release: VerifiedLegalRelease,
+): Promise<EffectiveLegalDocumentPair | null> {
+  let result: { data: unknown; error: unknown };
+  try {
+    result = await withLegalLookupDeadline((signal) =>
+      supabase
+        .from("legal_documents")
+        .select("id, document_kind, version, immutable_url, status, effective_at, sha256")
+        .eq("status", "effective")
+        .in("document_kind", ["terms", "privacy"])
+        .abortSignal(signal)
+    );
+  } catch {
+    console.error("Account legal gate document lookup failed unexpectedly.");
+    return null;
+  }
+  if (result.error) {
+    console.error("Account legal gate document lookup failed.");
+    return null;
+  }
+  const documents = parseEffectiveDocumentPair(result.data, release.trustedOrigins);
+  if (!documents || !selectApprovedEffectivePair(release.transition, documents)) {
+    console.error("Account legal gate document sources were not aligned.");
+    return null;
+  }
+  return documents;
+}
+
+function allowsPrivacyOnlyAcknowledgement(
+  { transition }: VerifiedLegalRelease,
+  documents: EffectiveLegalDocumentPair,
+) {
+  return documents.privacy.version === "1.4" && transition.successor.privacy.version === "1.4" &&
+    releaseDocumentIdentitiesMatch(transition.predecessor.terms, transition.successor.terms);
+}
+
+async function readPriorTermsAcceptance(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
+  userId: string,
+  terms: EffectiveLegalDocument,
+): Promise<"verified" | "acceptance-required" | "unavailable"> {
+  try {
+    const { data, error } = await withLegalLookupDeadline((signal) =>
+      supabase.from("account_legal_acceptances")
+        .select("clerk_user_id, terms_document_id, terms_version, terms_sha256, terms_accepted, accepted_at")
+        .eq("clerk_user_id", userId)
+        .eq("terms_document_id", terms.id)
+        .eq("terms_version", terms.version)
+        .eq("terms_sha256", terms.sha256)
+        .eq("terms_accepted", true)
+        .order("accepted_at", { ascending: true })
+        .limit(1)
+        .abortSignal(signal)
+        .maybeSingle()
+    );
+    if (!error && data === null) return "acceptance-required";
+    if (!error && isRecord(data) && data.clerk_user_id === userId && data.terms_document_id === terms.id &&
+      data.terms_version === terms.version && data.terms_sha256 === terms.sha256 && data.terms_accepted === true &&
+      typeof data.accepted_at === "string" && Date.parse(data.accepted_at) >= Date.parse(terms.effectiveAt) &&
+      Date.parse(data.accepted_at) <= Date.now()) return "verified";
+  } catch {
+    // A read failure cannot justify carrying forward Terms acceptance.
+  }
+  console.error("Account legal gate prior Terms evidence was unavailable.");
+  return "unavailable";
+}
+
+export async function verifyAccountLegalSubmission(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
+  userId: string,
+  termsId: string,
+  privacyId: string,
+  termsExplicitlyAccepted: boolean,
+): Promise<"verified" | "acceptance-required" | "unavailable"> {
+  const release = readVerifiedLegalRelease();
+  if (!release) return "unavailable";
+  const documents = await readVerifiedEffectiveDocuments(supabase, release);
+  if (!documents) return "unavailable";
+  if (documents.terms.id !== termsId || documents.privacy.id !== privacyId) return "acceptance-required";
+  if (termsExplicitlyAccepted) return "verified";
+  if (!allowsPrivacyOnlyAcknowledgement(release, documents)) return "acceptance-required";
+  return readPriorTermsAcceptance(supabase, userId, documents.terms);
 }
 
 function anonymousRuntime(): AccountLegalRuntimeState {
@@ -491,8 +551,14 @@ function parseBundledDocument(
 
 function selectApprovedEffectivePair(
   transition: LegalReleaseTransition,
-  effective: { terms: EffectiveLegalDocument; privacy: EffectiveLegalDocument }
+  effective: EffectiveLegalDocumentPair,
 ): DeployedLegalDocumentPair | null {
+  if (effective.privacy.version === privacy14Release.finalPrivacy.version) {
+    const approvedInstant = Date.parse(privacy14Release.effectiveAtUtc);
+    if (!Number.isFinite(approvedInstant) || Date.parse(effective.privacy.effectiveAt) !== approvedInstant ||
+      Date.now() < approvedInstant) return null;
+  }
+
   if (documentPairsMatch(transition.predecessor, effective)) {
     return transition.predecessor;
   }

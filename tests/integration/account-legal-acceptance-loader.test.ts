@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import privacy14Release from "@/content/legal-privacy-v1.4-release.json";
 import { anonymousIdentity, playerIdentity } from "@/tests/fixtures/auth";
 
 const authMock = vi.hoisted(() => vi.fn());
@@ -28,12 +29,14 @@ import {
   loadAccountLegalGateState,
   loadAccountLegalRuntimeState,
 } from "@/lib/account-legal-acceptance";
+import { recordCurrentAccountLegalAcceptance } from "@/lib/account-legal-write";
 
 const TERMS_ID = "11111111-1111-4111-8111-111111111111";
 const PRIVACY_ID = "22222222-2222-4222-8222-222222222222";
 const ACCEPTANCE_ID = "33333333-3333-4333-8333-333333333333";
 const PRIVACY_V12_ID = "44444444-4444-4444-8444-444444444444";
 const PRIVACY_V13_ID = "55555555-5555-4555-8555-555555555555";
+const PRIVACY_V14_ID = "66666666-6666-4666-8666-666666666666";
 const LEGAL_LOOKUP_TIMEOUT_MS = 4_000;
 const PREVIEW_LEGAL_ORIGIN =
   "https://ironclad-website-legal-release.vercel.app";
@@ -129,6 +132,11 @@ function setReleaseTransition(
   ).values());
 }
 
+function setApprovedPrivacyTransition() {
+  setReleaseTransition("1.1", "1.3", "1.1", "1.4");
+  vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(new Date(privacy14Release.effectiveAtUtc));
+}
+
 function releaseDocument(kind: "terms" | "privacy", version: string) {
   return {
     kind,
@@ -160,12 +168,12 @@ function documentRows(
           ? PRIVACY_V12_ID
           : privacyVersion === "1.3"
             ? PRIVACY_V13_ID
-            : PRIVACY_ID,
+            : privacyVersion === "1.4" ? PRIVACY_V14_ID : PRIVACY_ID,
       document_kind: "privacy",
       version: privacyVersion,
       immutable_url: `${origin}${documentPath("privacy", privacyVersion)}`,
       status: "effective",
-      effective_at: "2026-08-19T00:00:00.000Z",
+      effective_at: privacyVersion === "1.4" ? privacy14Release.effectiveAtUtc : "2026-08-19T00:00:00.000Z",
       sha256: documentHash("privacy", privacyVersion),
     },
   ];
@@ -200,11 +208,13 @@ function clientFixture({
   acceptance = null,
   documentError = null,
   acceptanceError = null,
+  priorTerms = null,
 }: {
   documents: unknown;
   acceptance?: unknown;
   documentError?: unknown;
   acceptanceError?: unknown;
+  priorTerms?: unknown;
 }) {
   const documentQuery: Record<string, ReturnType<typeof vi.fn>> = {};
   documentQuery.select = vi.fn(() => documentQuery);
@@ -216,7 +226,13 @@ function clientFixture({
   }));
 
   const acceptanceQuery: Record<string, ReturnType<typeof vi.fn>> = {};
-  acceptanceQuery.select = vi.fn(() => acceptanceQuery);
+  const priorTermsQuery: Record<string, ReturnType<typeof vi.fn>> = {};
+  priorTermsQuery.eq = vi.fn(() => priorTermsQuery);
+  priorTermsQuery.order = vi.fn(() => priorTermsQuery);
+  priorTermsQuery.limit = vi.fn(() => priorTermsQuery);
+  priorTermsQuery.abortSignal = vi.fn(() => priorTermsQuery);
+  priorTermsQuery.maybeSingle = vi.fn(async () => ({ data: priorTerms, error: null }));
+  acceptanceQuery.select = vi.fn((columns: string) => columns.includes("terms_sha256") ? priorTermsQuery : acceptanceQuery);
   acceptanceQuery.eq = vi.fn(() => acceptanceQuery);
   acceptanceQuery.abortSignal = vi.fn(() => acceptanceQuery);
   acceptanceQuery.maybeSingle = vi.fn(async () => ({
@@ -227,10 +243,33 @@ function clientFixture({
   const from = vi.fn((table: string) =>
     table === "legal_documents" ? documentQuery : acceptanceQuery
   );
-  createSupabaseAdminClientMock.mockReturnValue({ from });
+  const rpc = vi.fn(async () => ({
+    data: [{ acceptance_id: ACCEPTANCE_ID, accepted_at: privacy14Release.effectiveAtUtc, terms_document_id: TERMS_ID, privacy_document_id: PRIVACY_V14_ID }],
+    error: null,
+  }));
+  createSupabaseAdminClientMock.mockReturnValue({ from, rpc });
 
-  return { from, documentQuery, acceptanceQuery };
+  return { from, documentQuery, acceptanceQuery, priorTermsQuery, rpc };
 }
+
+function privacyOnlyForm(privacyId = PRIVACY_V14_ID) {
+  return new URLSearchParams({ termsDocumentId: TERMS_ID, privacyDocumentId: privacyId, privacyAcknowledged: "acknowledged" });
+}
+
+function bothDocumentsForm(privacyId = PRIVACY_V14_ID) {
+  const form = privacyOnlyForm(privacyId);
+  form.set("termsAccepted", "accepted");
+  return form;
+}
+
+const termsEvidence = {
+  clerk_user_id: playerIdentity.userId,
+  terms_document_id: TERMS_ID,
+  terms_version: "1.1",
+  terms_sha256: RELEASE_HASHES.terms["1.1"],
+  terms_accepted: true,
+  accepted_at: "2026-08-30T02:00:00Z",
+};
 
 describe("account legal acceptance gate loader", () => {
   beforeEach(() => {
@@ -251,6 +290,92 @@ describe("account legal acceptance gate loader", () => {
       originalPreviewLegalOrigins
     );
     vi.useRealTimers();
+  });
+
+  it("shows and accepts only Privacy 1.4 when the authenticated subject has matching Terms evidence", async () => {
+    authMock.mockResolvedValue(playerIdentity);
+    setApprovedPrivacyTransition();
+    const fixture = clientFixture({ documents: documentRows("1.1", "1.4"), priorTerms: termsEvidence });
+
+    await expect(loadAccountLegalGateState()).resolves.toMatchObject({
+      status: "required", termsPreviouslyAccepted: true, privacy: { id: PRIVACY_V14_ID, version: "1.4" },
+    });
+    await expect(recordCurrentAccountLegalAcceptance(playerIdentity.userId!, privacyOnlyForm())).resolves.toBe("accepted");
+    expect(fixture.priorTermsQuery.maybeSingle).toHaveBeenCalledTimes(2);
+    expect(fixture.priorTermsQuery.eq.mock.calls.slice(0, 5)).toEqual([
+      ["clerk_user_id", playerIdentity.userId], ["terms_document_id", TERMS_ID], ["terms_version", "1.1"],
+      ["terms_sha256", RELEASE_HASHES.terms["1.1"]], ["terms_accepted", true],
+    ]);
+    expect(fixture.priorTermsQuery.order).toHaveBeenCalledWith("accepted_at", { ascending: true });
+    expect(fixture.rpc).toHaveBeenCalledExactlyOnceWith("accept_current_account_legal_documents", {
+      p_clerk_user_id: playerIdentity.userId, p_expected_terms_document_id: TERMS_ID,
+      p_expected_privacy_document_id: PRIVACY_V14_ID, p_terms_accepted: true, p_privacy_acknowledged: true,
+    });
+  });
+
+  it("requires Terms for a new account and rejects a stale Privacy form", async () => {
+    authMock.mockResolvedValue(playerIdentity);
+    setApprovedPrivacyTransition();
+    const fixture = clientFixture({ documents: documentRows("1.1", "1.4") });
+
+    const gate = await loadAccountLegalGateState();
+    expect(gate.status).toBe("required");
+    expect(gate).not.toHaveProperty("termsPreviouslyAccepted");
+    await expect(recordCurrentAccountLegalAcceptance(playerIdentity.userId!, privacyOnlyForm())).resolves.toBe("acceptance-required");
+    await expect(recordCurrentAccountLegalAcceptance(playerIdentity.userId!, privacyOnlyForm(PRIVACY_V13_ID))).resolves.toBe("acceptance-required");
+    expect(fixture.priorTermsQuery.maybeSingle).toHaveBeenCalledTimes(2);
+    expect(fixture.rpc).not.toHaveBeenCalled();
+  });
+
+  it("checks exact current selectors for a full form before writing and needs no historical Terms receipt", async () => {
+    setApprovedPrivacyTransition();
+    const fixture = clientFixture({ documents: documentRows("1.1", "1.4") });
+    const staleTerms = bothDocumentsForm();
+    staleTerms.set("termsDocumentId", PRIVACY_ID);
+
+    await expect(recordCurrentAccountLegalAcceptance(playerIdentity.userId!, staleTerms)).resolves.toBe("acceptance-required");
+    await expect(recordCurrentAccountLegalAcceptance(playerIdentity.userId!, bothDocumentsForm(PRIVACY_V13_ID))).resolves.toBe("acceptance-required");
+    expect(fixture.rpc).not.toHaveBeenCalled();
+    await expect(recordCurrentAccountLegalAcceptance(playerIdentity.userId!, bothDocumentsForm())).resolves.toBe("accepted");
+    expect(fixture.rpc).toHaveBeenCalledTimes(1);
+    expect(fixture.priorTermsQuery.maybeSingle).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { clerk_user_id: "other-subject" }, { terms_sha256: "f".repeat(64) }, { terms_version: "1.0" },
+    { terms_document_id: PRIVACY_ID }, { terms_accepted: false }, { accepted_at: "invalid" },
+  ])("fails closed if prior Terms evidence does not match the authoritative document or authenticated subject", async (difference) => {
+    setApprovedPrivacyTransition();
+    const fixture = clientFixture({ documents: documentRows("1.1", "1.4"), priorTerms: { ...termsEvidence, ...difference } });
+
+    await expect(recordCurrentAccountLegalAcceptance(playerIdentity.userId!, privacyOnlyForm())).resolves.toBe("unavailable");
+    expect(fixture.rpc).not.toHaveBeenCalled();
+  });
+
+  it("does not carry Terms into an earlier privacy release", async () => {
+    setApprovedPrivacyTransition();
+    const fixture = clientFixture({ documents: documentRows("1.1", "1.3"), priorTerms: termsEvidence });
+
+    await expect(recordCurrentAccountLegalAcceptance(playerIdentity.userId!, privacyOnlyForm(PRIVACY_V13_ID))).resolves.toBe("acceptance-required");
+    expect(fixture.priorTermsQuery.maybeSingle).not.toHaveBeenCalled();
+    expect(fixture.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each(["future", "mismatch"])("keeps a %s Privacy 1.4 registry receipt unavailable before acceptance lookup", async (condition) => {
+    authMock.mockResolvedValue(playerIdentity);
+    setApprovedPrivacyTransition();
+    const approvedInstant = Date.parse(privacy14Release.effectiveAtUtc);
+    const rows = documentRows("1.1", "1.4");
+    if (condition === "future") vi.setSystemTime(approvedInstant - 1);
+    else rows[1].effective_at = new Date(approvedInstant - 1).toISOString();
+    const fixture = clientFixture({ documents: rows, priorTerms: termsEvidence });
+
+    await expect(loadAccountLegalGateState()).resolves.toEqual({ status: "unavailable" });
+    await expect(recordCurrentAccountLegalAcceptance(playerIdentity.userId!, privacyOnlyForm())).resolves.toBe("unavailable");
+    await expect(recordCurrentAccountLegalAcceptance(playerIdentity.userId!, bothDocumentsForm())).resolves.toBe("unavailable");
+    expect(fixture.acceptanceQuery.maybeSingle).not.toHaveBeenCalled();
+    expect(fixture.priorTermsQuery.maybeSingle).not.toHaveBeenCalled();
+    expect(fixture.rpc).not.toHaveBeenCalled();
   });
 
   it("does not offer a download when the reviewed delivery identity is missing", async () => {

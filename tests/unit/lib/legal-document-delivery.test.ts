@@ -7,9 +7,9 @@ import { resolveLegalDocumentDownloadUrl } from "@/lib/legal-document-delivery";
 import type { RegistrationDocumentKind } from "@/lib/legal-document-types";
 
 describe("verified legal PDF delivery", () => {
-  it("binds all twelve bundled historical/current PDFs including Production Privacy 1.3 to their exact bytes", () => {
-    expect(manifest.documents).toHaveLength(12);
-    expect(new Set(manifest.documents.map((document) => `${document.kind}:${document.version}`)).size).toBe(12);
+  it("binds all thirteen bundled PDFs, including Privacy 1.3 and its dated successor, to exact bytes", () => {
+    expect(manifest.documents).toHaveLength(13);
+    expect(new Set(manifest.documents.map((document) => `${document.kind}:${document.version}`)).size).toBe(13);
     expect(manifest.documents.map((document) => document.publicPath.split("/").at(-1)).sort()).toEqual(
       readdirSync("public/documents-rules-ppa").filter((name) => name.endsWith(".pdf")).sort()
     );

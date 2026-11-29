@@ -130,8 +130,8 @@ describe("versioned legal publication contract", () => {
       schemaVersion: 1,
       status: "Final",
     });
-    expect(corpus.effectiveDate).toBe("2026-09-29");
-    expect(corpus.effectiveDateDisplay).toBe("29 September 2026");
+    expect(corpus.effectiveDate).toBe("2026-12-02");
+    expect(corpus.effectiveDateDisplay).toBe("2 December 2026");
     expect(manifest.documents).toHaveLength(1);
     expect(manifest.documents[0].kind).toBe("privacy");
     expect(manifest.documents[0].effectiveDate).toBe(manifest.effectiveDate);
@@ -150,6 +150,8 @@ describe("versioned legal publication contract", () => {
     const priorPrivacy = manifest.predecessorDocuments.find(
       (document) => document.kind === "privacy"
     )!;
+    expect(priorPrivacy.version).toBe("1.3");
+    expect(manifest.documents[0].version).toBe("1.4");
     const priorVersion = priorPrivacy.version.split(".").map(Number);
     const nextVersion = manifest.documents[0].version.split(".").map(Number);
     expect(

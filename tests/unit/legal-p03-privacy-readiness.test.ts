@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { validateP03LegalRuntime } from "../../scripts/legal-successor/p03-legal-runtime.mjs";
+import { withArchivedPrivacy13Runtime } from "../helpers/archived-privacy-runtime";
 import { applyP03PrivacyDraft, finalizeP03PrivacyCorpus, buildP03PrivacyRelease } from "../../scripts/legal-successor/prepare-p03-privacy.mjs";
 
 const readJson = (path: string) => JSON.parse(readFileSync(path, "utf8"));
@@ -18,7 +19,8 @@ describe("P03 Privacy v1.3 prepared successor", () => {
     expect(privacy).toMatchObject({ version: "1.3", status: "Review Draft", effectiveDate: null });
     expect(corpus.documents.find((entry: { kind: string }) => entry.kind === "privacy")).toMatchObject({ version: "1.2", status: "Effective" });
     expect(readJson("docs/legal-drafts/p03-privacy-v1.3/predecessor-release.json")).toMatchObject({ status: "Final", documents: [{ kind: "privacy", version: "1.2" }] });
-    expect(["prepared-review", "finalized-successor"]).toContain(validateP03LegalRuntime(process.cwd()).mode);
+    expect(withArchivedPrivacy13Runtime(directory => validateP03LegalRuntime(directory)).mode).toBe("finalized-successor");
+    expect(() => validateP03LegalRuntime(process.cwd())).toThrow(/wording\/date/);
   });
 
   it("preserves every other document, support schedule and backup authority", () => {

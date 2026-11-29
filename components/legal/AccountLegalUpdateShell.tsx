@@ -77,7 +77,7 @@ export default function AccountLegalUpdateShell({
           tabIndex={-1}
           className="mt-3 text-3xl font-black tracking-tight outline-none sm:text-4xl"
         >
-          {state.status === "unavailable" ? copy.unavailableTitle : copy.title}
+          {state.status === "unavailable" ? copy.unavailableTitle : state.termsPreviouslyAccepted ? copy.privacyLinkLabel : copy.title}
         </h1>
 
         {state.status === "unavailable" ? (
@@ -116,15 +116,16 @@ function RequiredAcceptance({
 
   return (
     <>
-      <p className="mt-5 max-w-2xl text-sm leading-7 text-zinc-300 sm:text-base">
-        {formatVersionedCopy(copy.description, state)}
-      </p>
+      {!state.termsPreviouslyAccepted && (
+        <p className="mt-5 max-w-2xl text-sm leading-7 text-zinc-300 sm:text-base">
+          {formatVersionedCopy(copy.description, state)}
+        </p>
+      )}
 
       <div className="mt-6 grid gap-3 sm:grid-cols-2">
-        <DocumentLink
-          document={state.terms}
-          label={copy.termsLinkLabel}
-        />
+        {!state.termsPreviouslyAccepted && (
+          <DocumentLink document={state.terms} label={copy.termsLinkLabel} />
+        )}
         <DocumentLink
           document={state.privacy}
           label={copy.privacyLinkLabel}
@@ -148,16 +149,18 @@ function RequiredAcceptance({
         />
 
         <fieldset disabled={pending} className="grid gap-3">
-          <label className="flex cursor-pointer items-start gap-3 border border-white/12 bg-white/[0.035] p-4 text-sm leading-6 text-zinc-200 transition hover:border-orange-400/40">
-            <input
-              required
-              type="checkbox"
-              name="termsAccepted"
-              value="accepted"
-              className="mt-1 h-5 w-5 shrink-0 accent-orange-500"
-            />
-            <span>{formatVersionedCopy(copy.termsAgreement, state)}</span>
-          </label>
+          {!state.termsPreviouslyAccepted && (
+            <label className="flex cursor-pointer items-start gap-3 border border-white/12 bg-white/[0.035] p-4 text-sm leading-6 text-zinc-200 transition hover:border-orange-400/40">
+              <input
+                required
+                type="checkbox"
+                name="termsAccepted"
+                value="accepted"
+                className="mt-1 h-5 w-5 shrink-0 accent-orange-500"
+              />
+              <span>{formatVersionedCopy(copy.termsAgreement, state)}</span>
+            </label>
+          )}
           <label className="flex cursor-pointer items-start gap-3 border border-white/12 bg-white/[0.035] p-4 text-sm leading-6 text-zinc-200 transition hover:border-orange-400/40">
             <input
               required
@@ -182,7 +185,8 @@ function RequiredAcceptance({
                 : "border-red-500/30 bg-red-500/10 text-red-200"
             }`}
           >
-            {getActionMessage(messageCode, copy)}
+            {state.termsPreviouslyAccepted && messageCode === "acceptance-required"
+              ? copy.unavailableError : getActionMessage(messageCode, copy)}
           </p>
         )}
 

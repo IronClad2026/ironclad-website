@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { APPROVED_POLICY, privacyArtifactHash, validatePrivacyReadiness } from "../../../scripts/p03-release/privacy-readiness.mjs";
 import { validateP03LegalRuntime } from "../../../scripts/legal-successor/p03-legal-runtime.mjs";
 import { verifyPackage } from "../../../scripts/p03-db/package.mjs";
+import { withArchivedPrivacy13Runtime } from "../../helpers/archived-privacy-runtime";
 
 // The legal helper's deterministic corpus/PDF/mixed-state checks have their
 // own legal-successor suite; these tests exercise its gate integration.
@@ -43,7 +44,9 @@ describe("implemented privacy and legal preparation gate", () => {
     const actual = await vi.importActual<typeof import("../../../scripts/legal-successor/p03-legal-runtime.mjs")>("../../../scripts/legal-successor/p03-legal-runtime.mjs");
     vi.mocked(validateP03LegalRuntime).mockImplementation(actual.validateP03LegalRuntime);
     const repository = path.resolve(import.meta.dirname, "../../..");
-    const result = validatePrivacyReadiness(repository, path.join(repository, "docs/p03-privacy-readiness.json"), verifyPackage(repository));
+    const migrations = verifyPackage(repository);
+    const result = withArchivedPrivacy13Runtime(directory =>
+      validatePrivacyReadiness(directory, path.join(directory, "docs/p03-privacy-readiness.json"), migrations));
     expect(result.retentionMigration).toBe(migration);
     expect(["prepared-review", "finalized-successor"]).toContain(result.runtime.mode);
   });

@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { getCasterInvitationOrigin } from "@/lib/caster/environment";
 import { invitationCopy } from "@/lib/caster/invitation-copy";
 import { CASTER_INVITATION_CONTENT_POLICY, CASTER_INVITATION_FRAME_POLICY } from "@/lib/caster/invitation-policy";
+import { CASTER_PROGRAMME_NOTICE_PATH, casterProgrammeNoticeLabel } from "@/lib/caster/programme-notice";
 import { LOCALE_COOKIE_NAME, resolveLocale } from "@/lib/i18n/config";
 import { OFFICIAL_DISCORD_SUPPORT_CHANNEL_URL } from "@/lib/support";
 
@@ -86,6 +87,7 @@ function renderPage(request: NextRequest, origin: string | null) {
     <footer class="footer">
       <a href="/terms">${h(copy.terms)}</a>
       <a href="/privacy">${h(copy.privacy)}</a>
+      ${origin ? `<a href="${CASTER_PROGRAMME_NOTICE_PATH}" target="_blank" rel="noreferrer">${h(casterProgrammeNoticeLabel(locale))}</a>` : ""}
       <a href="${h(OFFICIAL_DISCORD_SUPPORT_CHANNEL_URL)}" rel="noreferrer">${h(copy.support)}</a>
     </footer>
   </main>

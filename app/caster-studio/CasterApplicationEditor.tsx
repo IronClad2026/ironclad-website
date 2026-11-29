@@ -21,6 +21,7 @@ import {
 import type { CasterApplicationCopy } from "@/lib/caster/application-copy";
 import type { CasterCoverageAssignment } from "@/lib/caster/coverage";
 import type { CasterProfileCopy } from "@/lib/caster/profile-copy";
+import { CASTER_PROGRAMME_NOTICE_PATH, casterProgrammeNoticeLabel } from "@/lib/caster/programme-notice";
 import { getPublicCasterCopy } from "@/lib/caster/public-copy";
 import { CASTER_PROFILE_PATH, casterPublicProfilePath, type CasterWorkingProfile, type CasterWorkingResult } from "@/lib/caster/publication";
 import type { CasterTournamentVideo } from "@/lib/caster/tournament-video";
@@ -510,7 +511,15 @@ export default function CasterApplicationEditor({
               <PublicCasterProfileView caster={portfolio} copy={getPublicCasterCopy(workspace.local)} locale={workspace.local}
                 coverage={workspace.portfolioCoverage} tournamentVideos={workspace.portfolioVideos} mode="draft" />
             ) : <CasterApplicationPreview data={previewData} copy={copy} approved={approved} publicCountry={publicCountry} />}
-            {!workingProfile && editable && !directlyApproved ? <p className="text-sm leading-6 text-zinc-300">{copy.help.submit}</p> : null}
+            {!workingProfile && editable && !directlyApproved ? (
+              <p className="text-sm leading-6 text-zinc-300">
+                {copy.help.submit}{" "}
+                <a href={CASTER_PROGRAMME_NOTICE_PATH} target="_blank" rel="noreferrer"
+                  className="font-semibold text-orange-200 underline focus-visible:outline-2">
+                  {casterProgrammeNoticeLabel(locale)}
+                </a>
+              </p>
+            ) : null}
           </section>
         ) : null}
       </div>

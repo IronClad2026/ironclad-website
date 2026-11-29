@@ -17,12 +17,13 @@ export default function LegalDocumentPage({
   kind,
   copy,
   locale,
+  document = getLegalDocument(kind),
 }: {
   kind: Extract<LegalDocumentKind, "terms" | "privacy">;
   copy: HelpLegalUiDictionary;
   locale: Locale;
+  document?: LegalDocument;
 }) {
-  const document = getLegalDocument(kind);
   const companionRoute = kind === "terms" ? "/privacy" : "/terms";
   const companionLabel =
     kind === "terms" ? copy.legalPage.terms : copy.legalPage.privacy;

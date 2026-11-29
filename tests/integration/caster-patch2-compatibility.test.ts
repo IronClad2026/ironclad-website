@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   revokeSession: vi.fn(),
   getSession: vi.fn(),
+  verifySubmission: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -20,6 +21,10 @@ vi.mock("@clerk/nextjs/server", () => ({
 }));
 vi.mock("@/lib/public-gaming-profile-notice-server", () => ({ loadPublicGamingProfileNotice: mocks.notice }));
 vi.mock("@/lib/supabase-admin", () => ({ createSupabaseAdminClient: () => ({ rpc: mocks.rpc }) }));
+vi.mock("@/lib/account-legal-acceptance", async (original) => ({
+  ...await original<typeof import("@/lib/account-legal-acceptance")>(),
+  verifyAccountLegalSubmission: mocks.verifySubmission,
+}));
 vi.mock("@/components/legal/AccountLegalUpdateGate", () => ({ default: () => null }));
 
 import { POST as acceptLegal } from "@/app/api/caster/legal-acceptance/route";
@@ -99,6 +104,7 @@ beforeEach(() => {
   mocks.rpc.mockReturnValue({ abortSignal: () => Promise.resolve({ data: receipt, error: null }) });
   mocks.revokeSession.mockReset().mockResolvedValue(revokedSession);
   mocks.getSession.mockReset().mockResolvedValue(revokedSession);
+  mocks.verifySubmission.mockReset().mockResolvedValue("verified");
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -263,6 +269,27 @@ describe("caster legal adapter", () => {
     expect(mocks.notice).not.toHaveBeenCalled();
   });
 
+  it("allows a Privacy-only POST through the normal closure-safe wrapper after authenticated proof", async () => {
+    const form = legalForm();
+    form.delete("termsAccepted");
+    mocks.verifySubmission.mockResolvedValueOnce("acceptance-required");
+    expect((await legalPost(form)).headers.get("location")).toBe(`${origin}/caster-studio?legal=required`);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.verifySubmission).toHaveBeenCalledWith(expect.any(Object), identity.userId, terms, privacy, false);
+
+    expect((await legalPost(form)).headers.get("location")).toBe(`${origin}/caster-studio`);
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("caster_phase1_accept_legal", {
+      p_actor: identity.userId, p_terms_document_id: terms, p_privacy_document_id: privacy,
+    });
+  });
+
+  it("does not record both controls when the current effective document verification fails", async () => {
+    mocks.verifySubmission.mockResolvedValueOnce("unavailable");
+    expect((await legalPost()).headers.get("location")).toBe(`${origin}/caster-studio?legal=retry`);
+    expect(mocks.verifySubmission).toHaveBeenCalledExactlyOnceWith(expect.any(Object), identity.userId, terms, privacy, true);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
   it("requires a trusted origin, a signed-in session and no Server Action envelope", async () => {
     expect((await legalPost(legalForm(), "https://bad.example")).status).toBe(403);
     expect((await legalPost(legalForm(), origin, true)).status).toBe(403);
@@ -271,7 +298,7 @@ describe("caster legal adapter", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it.each(["subject", "returnTo", "termsDocumentId"])("rejects injected or duplicate %s", async (field) => {
+  it.each(["subject", "returnTo", "termsDocumentId", "termsAccepted"])("rejects injected or duplicate %s", async (field) => {
     const form = legalForm();
     form.append(field, "https://bad.example");
     expect((await legalPost(form)).headers.get("location")).toBe(`${origin}/caster-studio?legal=required`);

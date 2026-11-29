@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "effectiveDate": "2026-09-29",
-  "effectiveDateDisplay": "29 September 2026",
-  "activationDatePolicy": "The candidate contains approved Rulebook/PPA 3.2 artifacts. Production registry activation is deferred until explicit release authorization. Every unchanged document retains its existing Effective date, bytes and authority, including Privacy 1.3 and Terms 1.1.",
+  "effectiveDate": "2026-12-02",
+  "effectiveDateDisplay": "2 December 2026",
+  "activationDatePolicy": "Every unchanged document retains its existing Effective date, bytes and authority. Privacy 1.4 uses its separately approved Australia/Sydney publication date.",
   "documents": [
     {
       "kind": "rulebook",
@@ -3264,11 +3264,11 @@
       "title": "PRIVACY POLICY",
       "shortTitle": "Privacy Policy",
       "subtitle": "IronClad Tournaments Privacy Notice",
-      "version": "1.3",
+      "version": "1.4",
       "status": "Effective",
-      "effectiveDate": "2026-09-23",
-      "filename": "ironclad-privacy-policy-v1.3.pdf",
-      "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.3.pdf",
+      "effectiveDate": "2026-12-02",
+      "filename": "ironclad-privacy-policy-v1.4.pdf",
+      "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.4.pdf",
       "operatorStatement": "Marco Stucchi, based in New South Wales, Australia, and Simone Vitiello, based in Italy, are the responsible operators of the Service.",
       "introBlocks": [
         {
@@ -3326,6 +3326,10 @@
             {
               "type": "paragraph",
               "text": "This Policy explains IronClad's practices without asserting that every privacy statute applies in every situation. Rights and obligations depend on the applicable law."
+            },
+            {
+              "type": "paragraph",
+              "text": "This Policy also covers the IronClad Caster Programme and the Ready assistant, including programme invitations, application review, published profiles and tournament recordings, and optional Ready functions where enabled."
             }
           ]
         },
@@ -3562,6 +3566,14 @@
             {
               "type": "paragraph",
               "text": "IronClad does not ask for a Clerk, Steam, email or payment password."
+            },
+            {
+              "type": "paragraph",
+              "text": "Caster information can include your signed-in account identifier, verified email, display name, country, broadcasting languages, optional Discord details, biography, games, experience, channel links and uploaded images. It also includes the tournament, division or match you associate with a published recording, the recording link, title and optional description, and decisions staff make about applications, memberships and content."
+            },
+            {
+              "type": "paragraph",
+              "text": "When you submit a Ready suggestion, we receive the text you enter, the topic if chosen, a random submission identifier, its time and status. Please avoid including personal information in free text. Ready outfit preferences, where available, are associated with your account."
             }
           ]
         },
@@ -3598,6 +3610,14 @@
             {
               "type": "paragraph",
               "text": "We do not sell personal information or use private replay evidence for unrelated advertising."
+            },
+            {
+              "type": "paragraph",
+              "text": "We use caster information to administer invitations and applications, review suitability, manage memberships, deliver profiles and tournament recordings you choose to publish, verify historical coverage, moderate content and investigate abuse."
+            },
+            {
+              "type": "paragraph",
+              "text": "Ready uses prepared answers and platform actions. Its optional usage analytics is a separate choice. When enabled and permitted by that choice, it measures deliberate interactions, displayed answers, destination categories and optional helpfulness votes. It excludes written suggestions, private match details, morale answers and contact details. You can use Ready with this choice off."
             }
           ]
         },
@@ -3675,6 +3695,10 @@
             {
               "type": "paragraph",
               "text": "A public-profile opt-out does not make official participation anonymous."
+            },
+            {
+              "type": "paragraph",
+              "text": "Caster account emails, private Discord details, reviewer information, unpublished revisions and private media are limited to authorised access. Country is private by default. We show it on an approved public caster profile only if you choose to display it. Caster membership is separate from competitive player permissions."
             }
           ]
         },
@@ -3851,6 +3875,14 @@
             {
               "type": "paragraph",
               "text": "Public information is accessible internationally and may be copied or indexed by others outside IronClad's control."
+            },
+            {
+              "type": "paragraph",
+              "text": "When you publish a tournament recording, its title, optional description, provider link and relevant competition details appear in Tournament Media and on your public caster profile. Unpublishing removes the recording from both IronClad views. An official caster's own publication is distinct from administrator-verified coverage."
+            },
+            {
+              "type": "paragraph",
+              "text": "After account closure, verified historical coverage may retain the public label Former Caster with the relevant event and date when the event remains public. IronClad supplies no link to the former profile, personal handle, avatar, contact details or recording link from that credit. A historic event or a third party's own copy may still contain information outside that credit. Contact us to request a correction or removal."
             }
           ]
         },
@@ -3886,6 +3918,10 @@
             {
               "type": "paragraph",
               "text": "Battlefy is not a current registration or result authority. A clearly historical outbound link, if displayed, is an external link rather than a transfer used to administer the current Event."
+            },
+            {
+              "type": "paragraph",
+              "text": "Opening a YouTube or Twitch watch link takes you to that provider. If you choose to load an embedded player, the provider receives the information needed to deliver it, which may include network, device and browser information. The provider applies its own privacy terms."
             }
           ]
         },
@@ -3969,6 +4005,10 @@
             {
               "type": "paragraph",
               "text": "Traffic reports may undercount because visitors can decline or withdraw analytics and because JavaScript blocking or ad blockers may prevent collection."
+            },
+            {
+              "type": "paragraph",
+              "text": "We use a short-lived first-party invitation continuation to help you resume a caster invitation. We store a digest of its opaque value. Opted-in Ready usage analytics uses a random tab identifier and a separate private consent record. Ready usage events stay in the service database and are excluded from public-site analytics. Deliberately submitted Ready suggestions are kept separately from those events."
             }
           ]
         },
@@ -4104,6 +4144,63 @@
             {
               "type": "paragraph",
               "text": "Deidentified information that can no longer reasonably identify a person may be retained for statistics, integrity analysis and historical reporting."
+            },
+            {
+              "type": "paragraph",
+              "text": "We review the continued need for Caster Programme information using the periods below. These periods start at the relevant event described in the schedule. Eligibility for disposal is separate from the date when disposal is completed. Before erasing or minimising records, an authorised operator checks linked records, current publication and any documented hold."
+            },
+            {
+              "type": "paragraph",
+              "text": "Deadlines for access are separate from retention. An invitation can ordinarily be used for seven days, and its continuation lasts no more than 30 minutes. Revoking or claiming an invitation ends its use by another account."
+            },
+            {
+              "type": "paragraph",
+              "text": "For programme records covered by the cleanup process, we restrict private access, remove no-longer-needed contents or direct identifiers, and retain only records needed for a continuing purpose. A hold is limited to the affected material and reviewed for as long as its purpose remains. Referenced uploads remain available to the authorised activity that still needs them."
+            },
+            {
+              "type": "paragraph",
+              "text": "If retained copies are restored from backup, access and eligible erasure must be reconciled before affected data is returned to normal use. This Policy does not promise erasure of copies outside IronClad's control."
+            },
+            {
+              "type": "paragraph",
+              "text": "When Ready engagement is enabled, the retention review considers detailed opted-in usage and voluntarily submitted suggestions at about 90 days, and daily totals without account or session identifiers at 12 months. The choice to withdraw stops new usage collection once saved. We apply existing account closure and withdrawal controls separately from routine retention."
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Programme record",
+                "Retention review"
+              ],
+              "rows": [
+                [
+                  "Unused invitations",
+                  "Review a revoked or expired unused invitation 90 days after its revocation or expiry. Remove identifying references and obsolete invitation records where eligible."
+                ],
+                [
+                  "Private applications",
+                  "Review an unsubmitted application or an application returned for changes after 120 days without activity. Review a rejected application 90 days after the rejection decision. Keep necessary active review or appeal material while it is in use."
+                ],
+                [
+                  "Private and replaced uploads",
+                  "Review uploads after at least 30 days without a retained reference. Keep files required by current drafts, reviews or publications. Remove eligible objects through private Storage maintenance."
+                ],
+                [
+                  "Revisions and tournament recordings",
+                  "Review superseded revisions and withdrawn or moderated recordings after 90 days from replacement or the relevant decision. Preserve current publications and records required for active review, correction or a hold."
+                ],
+                [
+                  "Inactive membership",
+                  "After 90 days from inactivity or a final suspension, review the private profile for reactivation, appeal and any continuing purpose. Preserve the minimum membership evidence needed for governed history."
+                ],
+                [
+                  "Staff and moderation evidence",
+                  "Review identifiable audit details 12 months after the recorded action and retain minimal timing, action and accountability evidence where needed. Private feedback is collected for the application and its review."
+                ],
+                [
+                  "Account closure and verified history",
+                  "After 30 days from closure, review Caster Programme contacts, private contents and links to identify eligible erasure. Necessary internal closure and historical tournament facts may remain, subject to applicable holds and separate requirements."
+                ]
+              ]
             }
           ]
         },
@@ -4162,6 +4259,10 @@
             {
               "type": "paragraph",
               "text": "External providers, mailboxes, logs and backups may not disappear immediately. Completed deletion obligations must be reapplied if an older backup is restored."
+            },
+            {
+              "type": "paragraph",
+              "text": "Closing an account ends access to Caster Studio and withdraws the current public caster profile, its media delivery, directory and homepage promotion, and self-published tournament recordings. Minimal closure, legal, audit or verified event evidence may remain for the purposes and periods set out in this Policy."
             }
           ]
         },

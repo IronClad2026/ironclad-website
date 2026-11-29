@@ -274,7 +274,7 @@ describe("SQL generation and source isolation", () => {
     expect(source).not.toMatch(/from ["'](?:pg|node:child_process|@supabase)|fetch\(|execSync\(|spawn\(|process\.env/);
     expect(source).toContain("Unknown or incomplete offline command");
   });
-  it.each(["migration-sql", "legal-sql", "postdeployment-sql"])("%s only prints target/head-bound preparation SQL ending in rollback", (mode) => {
+  it.each(["migration-sql", "postdeployment-sql"])("%s only prints target/head-bound preparation SQL ending in rollback", (mode) => {
     const result = spawnSync(process.execPath, ["scripts/consolidated-release/cli.mjs", mode, "--candidate", head, "--target", PRODUCTION_REF], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(`-- PREPARATION ONLY: ${mode}; candidate ${head}; target ${PRODUCTION_REF}.`);
@@ -283,5 +283,14 @@ describe("SQL generation and source isolation", () => {
     const denied = spawnSync(process.execPath, ["scripts/consolidated-release/cli.mjs", mode, "--candidate", head, "--target", manifest.stagingProjectRef], { encoding: "utf8" });
     expect(denied.status).toBe(2);
     expect(denied.stdout).toBe("");
+  });
+  it("refuses historical four-division legal SQL against the Privacy 1.4 runtime package", () => {
+    for (const ref of [PRODUCTION_REF, manifest.stagingProjectRef]) {
+      const result = spawnSync(process.execPath, ["scripts/consolidated-release/cli.mjs", "legal-sql",
+        "--candidate", head, "--target", ref], { encoding: "utf8" });
+      expect(result.status).toBe(2);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("No Production operation was performed");
+    }
   });
 });

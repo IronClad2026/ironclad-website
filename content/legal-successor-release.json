@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "status": "Final",
-  "effectiveDate": "2026-09-23",
-  "effectiveDateDisplay": "23 September 2026",
+  "effectiveDate": "2026-12-02",
+  "effectiveDateDisplay": "2 December 2026",
   "predecessorDocuments": [
     {
       "kind": "terms",
@@ -14,21 +14,21 @@
     },
     {
       "kind": "privacy",
-      "version": "1.2",
-      "effectiveDate": "2026-08-22",
-      "filename": "ironclad-privacy-policy-v1.2.pdf",
-      "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.2.pdf",
-      "sha256": "aa0f7af02b69194172dd6333e1d8b7271152aad0bfdab7a935686071c784bfd6"
-    }
-  ],
-  "documents": [
-    {
-      "kind": "privacy",
       "version": "1.3",
       "effectiveDate": "2026-09-23",
       "filename": "ironclad-privacy-policy-v1.3.pdf",
       "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.3.pdf",
       "sha256": "6e0d930983e2f7fb82b0e6fa17da52b8255a0102d23bd7532874db2aa28de00a"
+    }
+  ],
+  "documents": [
+    {
+      "kind": "privacy",
+      "version": "1.4",
+      "effectiveDate": "2026-12-02",
+      "filename": "ironclad-privacy-policy-v1.4.pdf",
+      "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.4.pdf",
+      "sha256": "ea954d5cc1d488524fd1cb67d3a7e691d1f50273e60d6412be4eb5956fc5e5f2"
     }
   ]
 }

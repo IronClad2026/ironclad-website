@@ -12,6 +12,7 @@ import {
   legalCorpus,
   resolveEffectiveDateToken,
 } from "@/lib/legal-corpus-publication";
+import { loadPublishedPrivacyDocument } from "@/lib/published-privacy-document";
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getRequestLocale();
@@ -25,8 +26,14 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RulesPage() {
   const locale = await getRequestLocale();
-  const copy = await loadDictionary(locale, "help-legal-ui");
-  const documents = legalCorpus.documents.map<RuleDocumentSummary>((document) => ({
+  const [copy, privacy] = await Promise.all([
+    loadDictionary(locale, "help-legal-ui"),
+    loadPublishedPrivacyDocument(),
+  ]);
+  const currentDocuments = legalCorpus.documents.map(document => document.kind === "privacy" ? privacy : document);
+  const latestDocument = currentDocuments.reduce((latest, document) =>
+    document.effectiveDate > latest.effectiveDate ? document : latest);
+  const documents = currentDocuments.map<RuleDocumentSummary>((document) => ({
     kind: document.kind,
     title: document.shortTitle,
     version: document.version,
@@ -55,7 +62,7 @@ export default async function RulesPage() {
       <RulesExperience
         copy={copy}
         documents={documents}
-        latestDocumentDate={legalCorpus.effectiveDateDisplay}
+        latestDocumentDate={getLegalDocumentEffectiveDateDisplay(latestDocument)}
         locale={locale}
       />
       <StagingProfilePolicyReviewLink />

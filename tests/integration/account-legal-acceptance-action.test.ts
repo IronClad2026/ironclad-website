@@ -4,8 +4,10 @@ import { anonymousIdentity, playerIdentity } from "@/tests/fixtures/auth";
 const authMock = vi.hoisted(() => vi.fn());
 const createSupabaseAdminClientMock = vi.hoisted(() => vi.fn());
 const revalidatePathMock = vi.hoisted(() => vi.fn());
+const verifySubmissionMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: authMock }));
+vi.mock("@/lib/account-legal-acceptance", () => ({ verifyAccountLegalSubmission: verifySubmissionMock }));
 vi.mock("@/lib/supabase-admin", () => ({
   createSupabaseAdminClient: createSupabaseAdminClientMock,
 }));
@@ -36,6 +38,7 @@ describe("account legal acceptance action", () => {
     authMock.mockReset();
     createSupabaseAdminClientMock.mockReset();
     revalidatePathMock.mockReset();
+    verifySubmissionMock.mockReset().mockResolvedValue("verified");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
 
@@ -51,18 +54,29 @@ describe("account legal acceptance action", () => {
     expect(createSupabaseAdminClientMock).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["Terms", { terms: false, privacy: true }],
-    ["Privacy", { terms: true, privacy: false }],
-  ])("requires explicit unchecked-by-default %s confirmation", async (_, values) => {
+  it("always requires explicit Privacy acknowledgement before trusted-client construction", async () => {
     authMock.mockResolvedValue(playerIdentity);
 
     await expect(
       acceptAccountLegalUpdate(
         initialState,
-        form(values)
+        form({ privacy: false })
       )
     ).resolves.toEqual({ status: "error", code: "acceptance-required" });
+    expect(createSupabaseAdminClientMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects duplicate or forged confirmation controls before trusted-client construction", async () => {
+    authMock.mockResolvedValue(playerIdentity);
+    const duplicate = form();
+    duplicate.append("privacyAcknowledged", "acknowledged");
+    const forgedTerms = form();
+    forgedTerms.set("termsAccepted", "previouslyAccepted");
+
+    for (const data of [duplicate, forgedTerms]) {
+      await expect(acceptAccountLegalUpdate(initialState, data))
+        .resolves.toEqual({ status: "error", code: "acceptance-required" });
+    }
     expect(createSupabaseAdminClientMock).not.toHaveBeenCalled();
   });
 
@@ -101,10 +115,22 @@ describe("account legal acceptance action", () => {
         p_privacy_acknowledged: true,
       }
     );
+    expect(verifySubmissionMock).toHaveBeenCalledWith(expect.any(Object), playerIdentity.userId, TERMS_ID, PRIVACY_ID, true);
+    expect(verifySubmissionMock.mock.invocationCallOrder[0]).toBeLessThan(rpc.mock.invocationCallOrder[0]);
     expect(JSON.stringify(rpc.mock.calls)).not.toMatch(
       /sha256|immutable_url|version|accepted_at/
     );
     expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
+  });
+
+  it.each(["unavailable", "acceptance-required"] as const)("does not write a full form when document verification returns %s", async (result) => {
+    authMock.mockResolvedValue(playerIdentity);
+    verifySubmissionMock.mockResolvedValueOnce(result);
+    const rpc = vi.fn();
+    createSupabaseAdminClientMock.mockReturnValue({ rpc });
+
+    await expect(acceptAccountLegalUpdate(initialState, form())).resolves.toEqual({ status: "error", code: result });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("sanitizes a failed transaction and does not revalidate", async () => {

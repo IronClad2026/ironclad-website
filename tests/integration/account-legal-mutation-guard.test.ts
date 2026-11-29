@@ -13,6 +13,7 @@ const createInAppNotificationMock = vi.hoisted(() => vi.fn());
 const getRelic1v1EloMock = vi.hoisted(() => vi.fn());
 const getRequestLocaleMock = vi.hoisted(() => vi.fn());
 const loadAccountLegalGateStateMock = vi.hoisted(() => vi.fn());
+const verifyAccountLegalSubmissionMock = vi.hoisted(() => vi.fn());
 const revalidatePathMock = vi.hoisted(() => vi.fn());
 
 vi.unmock("@/lib/account-legal-mutation-guard");
@@ -23,6 +24,7 @@ vi.mock("@clerk/nextjs/server", () => ({
 }));
 vi.mock("@/lib/account-legal-acceptance", () => ({
   loadAccountLegalGateState: loadAccountLegalGateStateMock,
+  verifyAccountLegalSubmission: verifyAccountLegalSubmissionMock,
 }));
 vi.mock("@/lib/elo-verification/relic", () => ({
   getRelic1v1Elo: getRelic1v1EloMock,
@@ -88,6 +90,7 @@ describe("authenticated mutation legal-acceptance guard", () => {
     getRelic1v1EloMock.mockReset();
     getRequestLocaleMock.mockResolvedValue("en");
     loadAccountLegalGateStateMock.mockResolvedValue({ status: "satisfied" });
+    verifyAccountLegalSubmissionMock.mockReset().mockResolvedValue("verified");
     revalidatePathMock.mockReset();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });

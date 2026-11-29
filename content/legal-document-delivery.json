@@ -72,6 +72,12 @@
       "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.3.pdf",
       "kind": "privacy",
       "sha256": "6e0d930983e2f7fb82b0e6fa17da52b8255a0102d23bd7532874db2aa28de00a"
+    },
+    {
+      "kind": "privacy",
+      "version": "1.4",
+      "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.4.pdf",
+      "sha256": "ea954d5cc1d488524fd1cb67d3a7e691d1f50273e60d6412be4eb5956fc5e5f2"
     }
   ]
 }

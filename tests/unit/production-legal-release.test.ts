@@ -1,6 +1,29 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildProductionLegalSql, validateLegalArtifacts, PRODUCTION_PROJECT_REF } from "../../scripts/consolidated-legal/publication.mjs";
+
+// These assertions still rehearse the already-published four-division package,
+// whose inputs ended at Privacy 1.3. All immutable PDF bytes are read from disk.
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  const read = (...args: Parameters<typeof fs.readFileSync>) => {
+    const path = String(args[0]).replaceAll("\\", "/");
+    if (path.endsWith("content/legal-corpus.json")) {
+      const corpus = JSON.parse(fs.readFileSync(args[0], "utf8"));
+      const privacy = JSON.parse(fs.readFileSync("content/legal-history/production-privacy-v1.3.json", "utf8"));
+      corpus.documents = corpus.documents.map((document: { kind: string }) => document.kind === "privacy" ? privacy : document);
+      return JSON.stringify(corpus);
+    }
+    if (path.endsWith("content/legal-document-delivery.json")) {
+      const delivery = JSON.parse(fs.readFileSync(args[0], "utf8"));
+      delivery.documents = delivery.documents.filter((document: {kind: string; version: string}) =>
+        document.kind !== "privacy" || document.version !== "1.4");
+      return JSON.stringify(delivery);
+    }
+    return fs.readFileSync(...args);
+  };
+  return {...fs, readFileSync: read};
+});
 
 describe("Production legal release candidate", () => {
   const candidateSha = "a".repeat(40);

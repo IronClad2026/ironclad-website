@@ -146,6 +146,28 @@ describe("AccountLegalUpdateShell", () => {
     );
   });
 
+  it("shows only the unchecked Privacy acknowledgement and sends no Terms assertion in carry-forward mode", () => {
+    const privacy = { ...requiredState.privacy, version: "1.4", downloadUrl: "/documents-rules-ppa/ironclad-privacy-policy-v1.4.pdf" };
+    render(<AccountLegalUpdateShell state={{ ...requiredState, privacy, termsPreviouslyAccepted: true }} copy={copy} casterSubmission />);
+
+    expect(screen.getByRole("heading", { name: copy.privacyLinkLabel })).toHaveFocus();
+    expect(screen.queryByText(/Review Terms/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Terms of Service/ })).not.toBeInTheDocument();
+    const confirmation = screen.getByRole("checkbox", { name: "I acknowledge that I reviewed the Privacy Policy v1.4." });
+    expect(confirmation).not.toBeChecked();
+    expect(confirmation).toBeRequired();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Privacy Policy v1\.4/ })).toHaveAttribute("href", privacy.downloadUrl);
+
+    const form = confirmation.closest("form")!;
+    expect(form).toHaveAttribute("action", "/api/caster/legal-acceptance");
+    fireEvent.click(confirmation);
+    const fields = new FormData(form);
+    expect(fields.get("termsDocumentId")).toBe(requiredState.terms.id);
+    expect(fields.has("termsAccepted")).toBe(false);
+    expect(fields.get("privacyAcknowledged")).toBe("acknowledged");
+  });
+
   it("keeps an unchecked submission browser-invalid without invoking the action", () => {
     render(<AccountLegalUpdateShell state={requiredState} copy={copy} />);
 

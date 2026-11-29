@@ -1,0 +1,68 @@
+{
+  "preparationStatus": "Local files only, awaiting authorised publication",
+  "approvedSourceCommit": "2d3eac395037be98265fbdc892467f1004f94136",
+  "effectiveDate": "2026-12-02",
+  "effectiveDateTime": "2026-12-02T10:00:00+11:00",
+  "effectiveAtUtc": "2026-12-01T23:00:00.000Z",
+  "timeZone": "Australia/Sydney",
+  "approvedReview": {
+    "version": "1.4",
+    "status": "Review Draft",
+    "effectiveDate": null,
+    "predecessor": "1.3",
+    "draftTextSha256": "b3d29bbf1befe4f5490fe182034ef9243544dea75757c8bafefcef3b305f8b45",
+    "pdfSha256": "3250237f5f3cdbcfbb820bfb318f262b700fc929b3069759f39e93168ea4a5f2",
+    "noticeSha256": "8ecd7df41122023c4069d6f2cbb2677c50f3dc2166e520c294c5661c669db59e"
+  },
+  "finalPrivacy": {
+    "kind": "privacy",
+    "version": "1.4",
+    "effectiveDate": "2026-12-02",
+    "filename": "ironclad-privacy-policy-v1.4.pdf",
+    "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.4.pdf",
+    "sha256": "ea954d5cc1d488524fd1cb67d3a7e691d1f50273e60d6412be4eb5956fc5e5f2"
+  },
+  "finalNotice": {
+    "filename": "caster-programme-notice.md",
+    "sha256": "ef56b10ecfb3c0c1d13cf976f221f8e17024720fca1bceac3f0c6a74aa34ec1e",
+    "encoding": "utf8-lf",
+    "publicPath": "/documents-rules-ppa/ironclad-caster-programme-notice-v1.4.html",
+    "publicHtmlSha256": "707861d21e001a7718043287740fcbac917492156b1c2326cef770a345ba0087"
+  },
+  "legalCorpusSha256": "f3d830447e528586fae7707bd53a9c64ea86900eb2819fb5618140b9de857594",
+  "runtimeManifestSha256": "fabde7567ecf1d9a0e90aaef0f07a247c9cd63d8c9c58d57ec2349ad52cb7a3c",
+  "immutablePredecessorArtifacts": [
+    {
+      "kind": "rulebook",
+      "version": "3.2",
+      "effectiveDate": "2026-09-29",
+      "filename": "ironclad-official-tournament-rulebook-v3.2.pdf",
+      "publicPath": "/documents-rules-ppa/ironclad-official-tournament-rulebook-v3.2.pdf",
+      "sha256": "7f98e646934a0dd6329ef06e550575185db3f4f7c182ed834f65c662995f1467"
+    },
+    {
+      "kind": "ppa",
+      "version": "3.2",
+      "effectiveDate": "2026-09-29",
+      "filename": "ironclad-player-participation-agreement-v3.2.pdf",
+      "publicPath": "/documents-rules-ppa/ironclad-player-participation-agreement-v3.2.pdf",
+      "sha256": "4c32335de8c6ba488bbe5549298cf15cd46f08645e582a14943ee9e1a3d3a1d8"
+    },
+    {
+      "kind": "terms",
+      "version": "1.1",
+      "effectiveDate": "2026-08-20",
+      "filename": "ironclad-terms-of-service-v1.1.pdf",
+      "publicPath": "/documents-rules-ppa/ironclad-terms-of-service-v1.1.pdf",
+      "sha256": "59d3dfa890a8e259ab8ed81e3b490589583e5d1f7ae53d9f9caa2d77078534f1"
+    },
+    {
+      "kind": "privacy",
+      "version": "1.3",
+      "effectiveDate": "2026-09-23",
+      "filename": "ironclad-privacy-policy-v1.3.pdf",
+      "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.3.pdf",
+      "sha256": "6e0d930983e2f7fb82b0e6fa17da52b8255a0102d23bd7532874db2aa28de00a"
+    }
+  ]
+}
