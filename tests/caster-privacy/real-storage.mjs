@@ -72,6 +72,24 @@ const safeCommandFailures = [
   ["docker-firewall-chain-unavailable", /no chain\/target\/match|chain .* does not exist/i],
   ["local-config-invalid", /failed to (?:read|parse|load) config|invalid config|unknown flag|invalid.*network/i],
 ];
+const syntheticFixturePhases = ["lifecycle-helpers", "legal-registry", "legacy-history", "retention-history"];
+const knownSqlPermissionObjects = new Set([
+  "session_replication_role", "realtime", "messages", "realtime.messages", "storage", "storage.objects",
+  "public", "legal_documents", "registration_acceptances", "account_legal_acceptances", "ironclad_private",
+  "authenticator", "extensions", "supabase_migrations", "schema_migrations", "supabase_migrations.schema_migrations",
+]);
+
+function safeSqlDiagnostic(diagnostic) {
+  const state = diagnostic.match(/^ERROR:\s+([A-Z0-9]{5}):/m)?.[1];
+  const permission = diagnostic.match(/^ERROR:\s+42501:\s+(?:permission denied for|must be owner of)\s+(function|schema|relation|table|parameter|role)\s+"?([a-z][a-z0-9_.]{0,79})"?[ \r\n(]/m);
+  const fixturePhase = diagnostic.match(/^LOCAL_FIXTURE_PHASE=([a-z-]+)$/gm)?.at(-1)?.split("=")[1];
+  return {
+    sqlState: state,
+    permissionKind: permission?.[1],
+    sqlObject: knownSqlPermissionObjects.has(permission?.[2]) ? permission[2] : undefined,
+    fixturePhase: syntheticFixturePhases.includes(fixturePhase) ? fixturePhase : undefined,
+  };
+}
 
 function command(executable, args, options = {}) {
   const child = spawnSync(executable, args, {
@@ -84,12 +102,13 @@ function command(executable, args, options = {}) {
   });
   if (child.status !== 0) {
     const diagnostic = (child.stderr ?? "") + "\n" + (child.stdout ?? "");
-    const sqlState = options.sql ? diagnostic.match(/^ERROR:\s+([A-Z0-9]{5}):/m)?.[1] : undefined;
-    const reason = child.error?.code === "ETIMEDOUT" ? "command-timeout" :
+    const sqlDiagnostic = options.sql ? safeSqlDiagnostic(diagnostic) : {};
+    const reason = sqlDiagnostic.sqlState ? "postgresql-statement-failed" :
+      child.error?.code === "ETIMEDOUT" ? "command-timeout" :
       child.error?.code === "ENOENT" ? "local-executable-unavailable" :
         safeCommandFailures.find(([, pattern]) => pattern.test(diagnostic))?.[0] ?? "uncategorized-command-failure";
     const failure = new Error("Local verification command failed");
-    failure.diagnostic = { reason, exitCode: child.status, sqlState };
+    failure.diagnostic = { reason, exitCode: child.status, ...sqlDiagnostic };
     throw failure;
   }
   return options.preserveWhitespace ? child.stdout : child.stdout.trim();
@@ -99,6 +118,33 @@ function sql(body) {
   return command("docker", ["exec", "-i", "-e", "PGPASSWORD", database, "psql", "-X", "--no-password",
     "-h", "127.0.0.1", "-p", "5432", "-U", "postgres", "-d", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"],
   { input: body, env: { PGPASSWORD: psqlPassword }, timeout: 90000, sql: true });
+}
+
+function seedPriorSyntheticHistory() {
+  // Only the pre-existing synthetic fixture uses session_replication_role.
+  // Use the local provider administrator over its in-container Unix socket.
+  // Normal application DDL, PostgREST, Storage and cleanup retain their roles.
+  const requireLocalAdministrator = [
+    "do $local_fixture$ begin",
+    "  if current_database() <> 'postgres' or inet_client_addr() is not null",
+    "    or current_user <> 'supabase_admin'",
+    "    or not (select rolsuper from pg_roles where rolname = current_user)",
+    "    or current_setting('session_replication_role') <> 'origin' then",
+    "    raise exception 'Local synthetic seed requires the isolated provider Unix socket' using errcode='55000';",
+    "  end if;",
+    "end; $local_fixture$;",
+  ].join("\n");
+  const roleBoundary = "select rolsuper, has_parameter_privilege(rolname, 'session_replication_role', 'SET') from pg_roles where rolname='postgres'";
+  const before = sql(roleBoundary);
+  const fixtures = syntheticFixturePhases.map((path) =>
+    "\\echo LOCAL_FIXTURE_PHASE=" + path + "\n" + source("tests/consolidated-db/" + path + ".sql"));
+  command("docker", ["exec", "-i", "-e", "PGPASSWORD", database, "psql", "-X", "--no-password",
+    "-h", "/var/run/postgresql", "-p", "5432", "-U", "supabase_admin", "-d", "postgres", "-qAt",
+    "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"], {
+    input: [requireLocalAdministrator, ...fixtures].join("\n"), env: { PGPASSWORD: psqlPassword }, timeout: 90000, sql: true,
+  });
+  assert.equal(sql(roleBoundary), before);
+  assert.equal(sql("show session_replication_role"), "origin");
 }
 
 function firewall(action) {
@@ -182,17 +228,18 @@ function replayReleasedSchema() {
   sql(source("tests/consolidated-db/production-provider-table-acl.sql"));
   sql("update public.platform_settings set value='{\"enabled\":true}'::jsonb where key in ('elo_verification','match_room');");
 
-  phase = "run the reviewed consolidated and postdeployment packages using synthetic prerequisites";
+  phase = "create synthetic historical records through the local database owner's Unix socket";
+  seedPriorSyntheticHistory();
+  phase = "run the reviewed atomic consolidated schema package";
+  sql(consolidatedSql());
   const packageIdentity = { projectRef: manifest.production.project, candidateSha: "a".repeat(40) };
-  const localFixtures = ["lifecycle-helpers.sql", "legal-registry.sql", "legacy-history.sql", "retention-history.sql"]
-    .map((path) => source("tests/consolidated-db/" + path));
-  sql([...localFixtures, consolidatedSql(),
-    "select set_config('ironclad.release_project_ref'," + literal(packageIdentity.projectRef) + ",false)," +
+  const localAttestation = "select set_config('ironclad.release_project_ref'," + literal(packageIdentity.projectRef) + ",false)," +
     "set_config('ironclad.release_candidate_sha'," + literal(packageIdentity.candidateSha) + ",false)," +
-    "set_config('ironclad.release_app_verified_sha'," + literal(packageIdentity.candidateSha) + ",false);",
-    buildProductionLegalSql({ ...packageIdentity, apply: true, authorization: "Release the approved candidate to Production." }),
-    buildPostDeploymentSql(packageIdentity),
-  ].join("\n"));
+    "set_config('ironclad.release_app_verified_sha'," + literal(packageIdentity.candidateSha) + ",false);\n";
+  phase = "run reviewed legal package over exclusively synthetic rows";
+  sql(localAttestation + buildProductionLegalSql({ ...packageIdentity, apply: true, authorization: "Release the approved candidate to Production." }));
+  phase = "run the reviewed postdeployment schema package";
+  sql(localAttestation + buildPostDeploymentSql(packageIdentity));
 
   for (const step of manifest.productionBaseline.filter(({ receipt }) => receipt >= "20261024194450")) {
     apply(step, { version: step.receipt, name: step.file.split("/").at(-1) }, true);
