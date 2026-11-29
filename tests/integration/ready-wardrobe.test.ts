@@ -7,17 +7,17 @@ const mocks = vi.hoisted(() => ({
   enabled: vi.fn(),
   authority: vi.fn(),
   download: vi.fn(),
-  upsert: vi.fn(),
+  save: vi.fn(),
 }));
 
 vi.mock("@/lib/wardrobe/environment", () => ({ isReadyWardrobePilotEnabled: mocks.enabled }));
 vi.mock("@/lib/wardrobe/access", () => ({
   getWardrobeAuthority: mocks.authority,
   getWardrobeState: vi.fn(),
+  saveWardrobeOutfit: mocks.save,
 }));
 vi.mock("@/lib/supabase-admin", () => ({
   createSupabaseAdminClient: () => ({
-    from: () => ({ upsert: mocks.upsert }),
     storage: { from: () => ({ download: mocks.download }) },
   }),
 }));
@@ -34,10 +34,10 @@ function asset(file: string, method = "GET", itemId = aviators) {
   };
 }
 
-function save(input: unknown, requestOrigin = origin) {
+function save(input: unknown, requestOrigin = origin, extraHeaders = {}) {
   return POST(new Request(`${origin}/api/ready/wardrobe`, {
     method: "POST",
-    headers: { "content-type": "application/json", origin: requestOrigin },
+    headers: { "content-type": "application/json", origin: requestOrigin, ...extraHeaders },
     body: JSON.stringify(input),
   }));
 }
@@ -50,7 +50,7 @@ describe("Ready Wardrobe pilot", () => {
     mocks.download.mockImplementation(() => ({
       asStream: async () => ({ data: new Blob([new Uint8Array([1, 2, 3])]).stream(), error: null }),
     }));
-    mocks.upsert.mockImplementation(() => ({ abortSignal: async () => ({ error: null }) }));
+    mocks.save.mockResolvedValue({ status: "ok", access: "caster" });
   });
 
   it("serves only dedicated blur files without checking or exposing an account", async () => {
@@ -69,7 +69,7 @@ describe("Ready Wardrobe pilot", () => {
     expect((await GET(request.request, request.context)).status).toBe(403);
     expect((await HEAD(head.request, head.context)).status).toBe(403);
     expect(mocks.download).not.toHaveBeenCalled();
-    mocks.authority.mockResolvedValueOnce({ access: "admin", sessionId: demoSession, userId: owner });
+    mocks.authority.mockResolvedValueOnce({ access: "admin", sessionId: demoSession, actor: owner, isAdmin: true });
     const file = await GET(request.request, request.context);
     expect(file.status).toBe(200);
     expect(file.headers.get("cache-control")).toContain("private, no-store");
@@ -91,7 +91,7 @@ describe("Ready Wardrobe pilot", () => {
       const paint = asset(name, "GET", "face_clown_makeup");
       mocks.authority.mockResolvedValueOnce({ access: "locked", sessionId: null });
       expect((await GET(paint.request, paint.context)).status).toBe(403);
-      mocks.authority.mockResolvedValueOnce({ access: "subscriber", sessionId: demoSession, userId: owner });
+      mocks.authority.mockResolvedValueOnce({ access: "caster", sessionId: demoSession, actor: owner, isAdmin: false });
       const response = await GET(paint.request, paint.context);
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("image/webp");
@@ -110,7 +110,7 @@ describe("Ready Wardrobe pilot", () => {
     expect((await HEAD(clearPreview.request, clearPreview.context)).status).toBe(403);
     expect(mocks.download).not.toHaveBeenCalled();
 
-    mocks.authority.mockResolvedValue({ access: "subscriber", sessionId: demoSession, userId: owner });
+    mocks.authority.mockResolvedValue({ access: "caster", sessionId: demoSession, actor: owner, isAdmin: false });
     const response = await GET(model.request, model.context);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("model/gltf-binary");
@@ -124,17 +124,18 @@ describe("Ready Wardrobe pilot", () => {
   it("saves only the authenticated owner's validated choice and supports removal", async () => {
     const input = { userId: "player-other", sessionId: demoSession, itemIds: [aviators] };
     expect((await save(input)).status).toBe(403);
-    mocks.authority.mockResolvedValue({ access: "subscriber", sessionId: demoSession, userId: owner });
+    const authority = { access: "caster", sessionId: demoSession, actor: owner, isAdmin: false };
+    mocks.authority.mockResolvedValue(authority);
     expect((await save({ ...input, sessionId: "stale-session" })).status).toBe(400);
     expect((await save(input, "https://other.example")).status).toBe(403);
-    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect((await save(input, origin, { "next-action": "unexpected" })).status).toBe(403);
+    expect(mocks.save).not.toHaveBeenCalled();
     expect((await save(input)).status).toBe(200);
-    expect(mocks.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ clerk_user_id: owner, item_ids: [aviators] }),
-      { onConflict: "clerk_user_id" },
-    );
+    expect(mocks.save).toHaveBeenCalledWith(authority, { itemIds: [aviators] });
     expect((await save({ ...input, itemIds: [] })).status).toBe(200);
-    expect(mocks.upsert.mock.lastCall?.[0].item_ids).toEqual([]);
+    expect(mocks.save).toHaveBeenLastCalledWith(authority, { itemIds: [] });
+    mocks.save.mockResolvedValueOnce({ status: "locked" });
+    expect((await save(input)).status).toBe(403);
   });
 
   it("keeps pilot IDs unique and supports the verified three-item loadout", () => {
@@ -176,16 +177,15 @@ describe("Ready Wardrobe pilot", () => {
   it("round-trips the set with either component already equipped and keeps later unrelated edits", async () => {
     const band = "helmet_trim_dynamite_helmet_band";
     const stick = "mouth_sparking_dynamite_stick";
-    mocks.authority.mockResolvedValue({ access: "admin", sessionId: demoSession, userId: owner });
+    const authority = { access: "admin", sessionId: demoSession, actor: owner, isAdmin: true };
+    mocks.authority.mockResolvedValue(authority);
     for (const prior of [band, stick] as const) {
       const outfit = toggleDynamiteSet({ itemIds: [prior] });
       expect(visibleWardrobeItems(outfit)).toEqual([band, stick]);
       const response = await save({ sessionId: demoSession, ...outfit });
       expect(response.status).toBe(200);
       const saved = await response.json() as WardrobeSelection;
-      expect(mocks.upsert.mock.lastCall?.[0]).toMatchObject({
-        item_ids: [], catalogue_item_ids: [band, stick], dynamite_restore: [prior],
-      });
+      expect(mocks.save).toHaveBeenLastCalledWith(authority, { itemIds: [band, stick], dynamiteRestore: [prior] });
       expect(toggleDynamiteSet(toggleWardrobeItem(saved, aviators))).toEqual({ itemIds: [aviators, prior] });
     }
     expect((await save({ sessionId: demoSession, itemIds: [stick], dynamiteRestore: [] })).status).toBe(400);

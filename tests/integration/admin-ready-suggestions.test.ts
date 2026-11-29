@@ -38,6 +38,7 @@ describe("Written Ready suggestions admin access", () => {
     vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "pk_test_fixture");
     vi.stubEnv("CLERK_SECRET_KEY", "sk_test_fixture");
     vi.stubEnv("READY_STAGING_REVIEW_ALIASES", "");
+    vi.stubEnv("READY_ENGAGEMENT_ENABLED", "true");
     mocks.auth.mockResolvedValue(identity);
     mocks.user.mockResolvedValue(clerkUser);
     mocks.session.mockResolvedValue({
@@ -58,6 +59,13 @@ describe("Written Ready suggestions admin access", () => {
   });
 
   afterEach(() => vi.unstubAllEnvs());
+
+  it("keeps staff suggestion reads and writes unavailable while engagement is off", async () => {
+    vi.stubEnv("READY_ENGAGEMENT_ENABLED", "false");
+    await expect(loadReadySuggestions(readySuggestionFilters(null, null))).resolves.toEqual({ status: "unauthorized" });
+    await expect(mutateReadySuggestion(suggestion.id, null, "delete")).resolves.toBe("unauthorized");
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
 
   it("loads a bounded, filtered page for authorized admins while usage analytics are disabled", async () => {
     const filters = readySuggestionFilters("new", "2");

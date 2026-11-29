@@ -623,6 +623,7 @@ export default async function TournamentsPage({
     <TournamentsExperience
       tournaments={tournaments}
       tournamentPollsByTournament={tournamentPolls.pollsByTournament}
+      pollSnapshotsByTournament={tournamentPolls.snapshotsByTournament}
       pollLoadError={tournamentPolls.error}
       viewer={{
         isAdmin,

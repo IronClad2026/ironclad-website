@@ -5,6 +5,7 @@ import {
   type ReactNode,
 } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PollListSnapshot } from "@/lib/poll-loading";
 
 const authMock = vi.hoisted(() => vi.fn());
 const createAuthenticatedSupabaseClientMock = vi.hoisted(() => vi.fn());
@@ -14,17 +15,6 @@ const loadPlayerCareerDashboardMock = vi.hoisted(() => vi.fn());
 const loadPlayerNotificationsMock = vi.hoisted(() => vi.fn());
 const loadCommunityPollsForRequestMock = vi.hoisted(() => vi.fn());
 const pollsAndDecisionsMock = vi.hoisted(() => vi.fn(() => null));
-const loadDashboardOverviewEventsMock = vi.hoisted(() => vi.fn());
-
-vi.mock("@/components/dashboard/overview-event-data", () => ({
-  loadDashboardOverviewEvents: loadDashboardOverviewEventsMock,
-}));
-vi.mock("@/lib/player-showcase/read", () => ({
-  getPlayerShowcaseEnabled: vi.fn(async () => false),
-}));
-vi.mock("@/lib/badges/reveals", () => ({
-  loadPlayerBadgeRevealDashboardState: vi.fn(async () => ({ status: "error", code: "award-load-failed" })),
-}));
 
 vi.mock("@clerk/nextjs/server", () => ({
   auth: authMock,
@@ -74,8 +64,16 @@ vi.mock("@/lib/player-polls", () => ({
   loadCommunityPollsForRequest: loadCommunityPollsForRequestMock,
 }));
 
+vi.mock("@/lib/player-showcase/read", () => ({
+  getPlayerShowcaseEnabled: vi.fn(async () => false),
+}));
+
 vi.mock("@/lib/supabase-server", () => ({
   createAuthenticatedSupabaseClient: createAuthenticatedSupabaseClientMock,
+}));
+
+vi.mock("@/components/dashboard/overview-event-data", () => ({
+  loadDashboardOverviewEvents: vi.fn(async () => ({ events: [], error: false })),
 }));
 
 import PlayerDashboardPage from "@/app/dashboard/page";
@@ -94,9 +92,17 @@ const ordinaryNotifications = [
   },
 ];
 
+const communityPollSnapshot: PollListSnapshot = {
+  surface: "community",
+  tournamentId: null,
+  public: { status: "not_applicable" },
+  private: { status: "loaded", polls: [] },
+  accountState: "active",
+  viewerContext: { userId: "user_reachability_player", sessionId: null },
+};
+
 describe("dashboard notification reachability", () => {
   beforeEach(() => {
-    loadDashboardOverviewEventsMock.mockResolvedValue({ events: [], error: false });
     authMock.mockResolvedValue({ userId: "user_reachability_player" });
     createAuthenticatedSupabaseClientMock.mockResolvedValue(
       createDashboardClient()
@@ -122,6 +128,7 @@ describe("dashboard notification reachability", () => {
       error: null,
     });
     loadCommunityPollsForRequestMock.mockResolvedValue({
+      snapshot: communityPollSnapshot,
       polls: [],
       error: null,
     });
@@ -163,6 +170,7 @@ describe("dashboard notification reachability", () => {
     expect(communityPollSections[0].props).toMatchObject({
       surface: "community",
       initialPolls: [],
+      initialSnapshot: communityPollSnapshot,
       initialError: null,
     });
   });
@@ -243,9 +251,7 @@ function findElements(
       matches.push(candidate);
     }
 
-    visit(candidate.props.children as ReactNode);
-    if (candidate.props.overview) visit(candidate.props.overview as ReactNode);
-    if (candidate.props.hub) visit(candidate.props.hub as ReactNode);
+    Object.values(candidate.props).forEach((value) => visit(value as ReactNode));
   }
 
   visit(node);

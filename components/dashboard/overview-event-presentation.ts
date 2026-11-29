@@ -1,4 +1,5 @@
 import type { DashboardNotification } from "@/lib/player-dashboard";
+import type { MessageValues } from "@/lib/i18n/types";
 import { getTournamentRegistrationAvailability, type TournamentStatus } from "@/lib/tournaments";
 import type { PlayerRegistration } from "./registration-presentation";
 
@@ -71,14 +72,17 @@ export function buildDashboardOverviewEvent({
   registrations,
   events,
   profileCompleted,
+  t,
   now = Date.now(),
 }: {
   notifications: readonly DashboardNotification[];
   registrations: readonly PlayerRegistration[];
   events: readonly DashboardOverviewTournament[];
   profileCompleted: boolean;
+  t: (path: string, values?: MessageValues) => string;
   now?: number;
 }): DashboardOverviewEventModel | null {
+  const copy = (key: string, values?: MessageValues) => t(`dashboard.redesign.spotlight.${key}`, values);
   const review = notifications.filter(notification => isDashboardResultReviewable(notification, now))
     .sort((left, right) => Date.parse(left.confirmationDeadlineAt!) - Date.parse(right.confirmationDeadlineAt!))[0];
   if (review) {
@@ -87,14 +91,14 @@ export function buildDashboardOverviewEvent({
     return {
       kind: "result",
       title: review.tournamentName,
-      eyebrow: "Match action",
-      description: review.resultType === "no_show" ? "No-show report awaiting your review" : "Match result awaiting your review",
+      eyebrow: copy("matchAction"),
+      description: copy(review.resultType === "no_show" ? "noShowAwaiting" : "resultAwaiting"),
       bannerImageUrl: matchingEvents.length === 1 ? matchingEvents[0].bannerImageUrl : null,
       deadline: review.confirmationDeadlineAt,
-      deadlineLabel: "Review by",
+      deadlineLabel: copy("reviewBy"),
       action: {
         kind: "review", notificationId: review.id,
-        label: review.resultType === "no_show" ? "Review no-show" : "Review result",
+        label: copy(review.resultType === "no_show" ? "reviewNoShow" : "reviewResult"),
       },
     };
   }
@@ -118,29 +122,20 @@ export function buildDashboardOverviewEvent({
     const registration = current[0];
     const event = events.find(event => event.brackets.some(bracket => bracket.id === registration.tournament_bracket_id));
     const offer = hasLiveOffer(registration, now);
-    const descriptions = {
-      approved: "Your registration is approved",
-      pending: "Your registration is awaiting review",
-      manual_review: "Your registration needs manual review",
-      waitlisted: "You are on the waitlist",
-      rejected: "Your registration was not approved",
-      withdrawn: "Your registration was withdrawn",
-    };
     return {
       kind: "registration", title: registration.tournament_title,
-      eyebrow: `${registration.tournament_status === "in_progress" ? "Live tournament" : "Your tournament"} · ${registration.bracket_name}`,
-      description: offer ? "A waitlist place is ready for your review" :
+      eyebrow: copy(registration.tournament_status === "in_progress" ? "liveDivision" : "yourDivision", { division: registration.bracket_name }),
+      description: offer ? copy("offerReady") :
         registration.waitlist_offer_status === "accepted" &&
           (registration.registration_status === "pending" || registration.registration_status === "manual_review") ?
-          "Your accepted waitlist place is awaiting review" :
-          descriptions[registration.registration_status],
+          copy("offerAccepted") : copy(registration.registration_status),
       bannerImageUrl: event?.bannerImageUrl ?? null,
       deadline: offer ? registration.waitlist_offer_expires_at : event && registrationWindowOpen(event, now) &&
         futureDeadline(event.registrationCloseAt, now) !== Infinity ? event.registrationCloseAt : null,
-      deadlineLabel: offer ? "Offer expires" : "Registration closes",
+      deadlineLabel: copy(offer ? "offerExpires" : "registrationCloses"),
       action: !offer && event
-        ? { kind: "link", label: "View tournament", href: eventHref(event) }
-        : { kind: "link", label: offer ? "Review available place" : "View registration", href: `#registration-${registration.id}` },
+        ? { kind: "link", label: copy("viewTournament"), href: eventHref(event) }
+        : { kind: "link", label: copy(offer ? "reviewOffer" : "viewRegistration"), href: `#registration-${registration.id}` },
     };
   }
 
@@ -148,20 +143,20 @@ export function buildDashboardOverviewEvent({
   const open = available.find(event => registrationWindowOpen(event, now) &&
     event.brackets.some(bracket => !bracket.launchedAt && !bracket.notHeld));
   if (open) return {
-    kind: "entry", title: open.title, eyebrow: "Registration open",
-    description: profileCompleted ? "Check your current division and entry requirements" : "Complete your player profile before entering",
+    kind: "entry", title: open.title, eyebrow: copy("registrationOpen"),
+    description: copy(profileCompleted ? "entryRequirements" : "completeBeforeEntry"),
     bannerImageUrl: open.bannerImageUrl,
     deadline: Number.isFinite(Date.parse(open.registrationCloseAt ?? "")) ? open.registrationCloseAt : null,
-    deadlineLabel: "Registration closes",
-    action: { kind: "link", label: profileCompleted ? "Check eligibility" : "Complete profile", href: profileCompleted ? eventHref(open, { register: "1" }) : "/profile" },
+    deadlineLabel: copy("registrationCloses"),
+    action: { kind: "link", label: copy(profileCompleted ? "eligibility" : "profile"), href: profileCompleted ? eventHref(open, { register: "1" }) : "/profile" },
   };
 
   const live = available.find(event => event.status === "in_progress" && event.brackets.some(bracket => bracket.launchedAt));
   if (live) return {
-    kind: "spectate", title: live.title, eyebrow: "Live tournament",
-    description: "Follow the live brackets and official results",
+    kind: "spectate", title: live.title, eyebrow: copy("liveTournament"),
+    description: copy("spectate"),
     bannerImageUrl: live.bannerImageUrl, deadline: null, deadlineLabel: "",
-    action: { kind: "link", label: "View tournament", href: eventHref(live, { tab: "brackets" }) },
+    action: { kind: "link", label: copy("viewTournament"), href: eventHref(live, { tab: "brackets" }) },
   };
   return null;
 }

@@ -92,6 +92,7 @@ export default function DashboardNotifications({
     notifications.length > 0 && selectedIds.size === notifications.length;
 
   useEffect(() => {
+    if (presentation !== "dashboard-overview" || error) return;
     const openResult = (event: Event) => {
       const detail: unknown = (event as CustomEvent<unknown>).detail;
       if (pending || !detail || typeof detail !== "object" || !("notificationId" in detail) ||
@@ -104,7 +105,7 @@ export default function DashboardNotifications({
     };
     window.addEventListener(DASHBOARD_RESULT_REVIEW_EVENT, openResult);
     return () => window.removeEventListener(DASHBOARD_RESULT_REVIEW_EVENT, openResult);
-  }, [notifications, pending]);
+  }, [error, notifications, pending, presentation]);
 
   if (error) {
     return (

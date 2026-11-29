@@ -15,7 +15,7 @@ import { redirect } from "next/navigation";
 
 import AdminAccessRequired from "@/components/admin/AdminAccessRequired";
 import { hasAdminPageAccess } from "@/lib/admin-page-access";
-import { isReadyStagingEnabled } from "@/lib/ready/review-access";
+import { isReadyEngagementEnabled } from "@/lib/ready/review-access";
 import { isCasterProgramEnabled } from "@/lib/caster/environment";
 import type { AdminRegistrationStatus } from "@/lib/admin-registration-review";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
@@ -274,6 +274,10 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     | AdminBracketNotice
     | undefined;
 
+  if (!(await hasAdminPageAccess("/admin", params))) {
+    return <AdminAccessRequired />;
+  }
+
   return (
     <main className="min-h-screen min-w-0 overflow-x-hidden bg-black px-4 pt-28 pb-20 text-white sm:px-6 sm:pt-32">
       <div className="mx-auto max-w-7xl space-y-8">
@@ -331,7 +335,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                 label: "Operations & Analytics",
                 icon: Activity,
               },
-              ...(isReadyStagingEnabled() ? [{
+              ...(isReadyEngagementEnabled() ? [{
                 href: "/admin/ready-usage",
                 label: "Ready usage",
                 icon: Activity,

@@ -4,6 +4,7 @@ import { useAuth } from "@clerk/nextjs";
 import Link from "next/link";
 import { ChevronDown, Expand, ImageIcon, LockKeyhole, Menu, Minus, Plus, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { useOptionalLocale } from "@/components/i18n/LocaleProvider";
 import { READY_DOCK_POSTER_DATA } from "@/lib/ready/poster-data";
 import {
   emptyWardrobe,
@@ -51,6 +52,16 @@ const categories = {
 } as const satisfies Record<(typeof wardrobeItems)[number]["slot"], string>;
 const categoryOptions = [...new Set(Object.values(categories))];
 const presetThumbnailId = "helmet_trim_dynamite_helmet_band";
+const lockedCatalogueNotice = {
+  en: "Coming soon. You can preview the Wardrobe here.",
+  it: "In arrivo. Qui puoi vedere un’anteprima del guardaroba.",
+  "zh-CN": "即将推出。你可以在这里预览衣橱。",
+  ru: "Скоро. Здесь можно посмотреть, как выглядит гардероб.",
+  es: "Próximamente. Aquí puedes ver una vista previa del guardarropa.",
+  "pt-BR": "Em breve. Confira aqui uma prévia do guarda-roupa.",
+  ko: "곧 출시됩니다. 여기에서 옷장을 미리 볼 수 있습니다.",
+  fr: "Bientôt disponible. Découvrez un aperçu de la garde-robe ici.",
+};
 
 function WardrobeThumbnail({ src }: { src: string }) {
   const thumbnail = useRef<HTMLImageElement>(null);
@@ -90,6 +101,7 @@ function WardrobePreview({ initial, sessionId, embedded, dashboard }: {
   embedded: boolean;
   dashboard?: DashboardWardrobeControls;
 }) {
+  const locale = useOptionalLocale();
   const overview = dashboard?.mode === "overview";
   const activePreview = dashboard?.active ?? true;
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -464,7 +476,7 @@ function WardrobePreview({ initial, sessionId, embedded, dashboard }: {
           )}
         </div>
         {!entitled && <p className={styles.notice}>
-          IronClad Supporters can equip and save these items. Subscriptions are unavailable in this pilot.
+          {lockedCatalogueNotice[locale]}
           {!sessionId && <> <Link prefetch={false} className="text-orange-300 underline"
             href="/sign-in?redirect_url=%2Fprofile%2Fready">Sign in</Link></>}
         </p>}

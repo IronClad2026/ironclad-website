@@ -26,6 +26,9 @@ export function resolveDashboardRegistrationHref(href: string): {
     // Malformed old hashes receive the same safe Dashboard fallback.
   }
   if (target && dashboard.contains(target) && target.matches('[data-registration-presentation="current"]')) {
+    for (let parent = target.parentElement; parent && dashboard.contains(parent); parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement) parent.open = true;
+    }
     return { href, target };
   }
   return { href: `${destination.pathname}${destination.search}`, target: null };

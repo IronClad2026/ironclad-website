@@ -1,62 +1,78 @@
 import "server-only";
 
-import { auth, clerkClient } from "@clerk/nextjs/server";
+import { auth } from "@clerk/nextjs/server";
 import { loadAccountLegalGateState } from "@/lib/account-legal-acceptance";
-import { hasCurrentPatch2AdminAccess } from "@/lib/patch2-admin-access";
-import { loadReadyActiveProfile } from "@/lib/ready/platform-data";
+import { verifyCasterSessionIdentity } from "@/lib/caster/server";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
-import { emptyWardrobe, parseWardrobeOutfit, parseWardrobeSelection, pilotWardrobeItems, type WardrobeState } from "./catalogue";
+import { emptyWardrobe, parseWardrobeOutfit, parseWardrobeSelection, pilotWardrobeItems, type WardrobeSelection, type WardrobeState } from "./catalogue";
 import { isReadyWardrobePilotEnabled } from "./environment";
 
+type WardrobeIdentity = { sessionId: string; actor: string; isAdmin: boolean };
 type WardrobeAuthority =
   | { access: "locked"; sessionId: string | null }
-  | { access: "admin" | "subscriber"; sessionId: string; userId: string };
+  | ({ access: "admin" | "caster" } & WardrobeIdentity);
 
-export async function getWardrobeAuthority(): Promise<WardrobeAuthority> {
-  let locked: WardrobeAuthority = { access: "locked", sessionId: null };
-  if (!isReadyWardrobePilotEnabled()) return locked;
+async function loadWardrobeIdentity(): Promise<WardrobeIdentity | { sessionId: string | null }> {
+  let sessionId: string | null = null;
+  if (!isReadyWardrobePilotEnabled()) return { sessionId };
   try {
-    const { userId, sessionId, sessionClaims } = await auth();
-    locked = { access: "locked", sessionId };
-    if (!userId || !sessionId) return locked;
-    if ((await loadAccountLegalGateState()).status !== "satisfied") return locked;
-
-    if (await hasCurrentPatch2AdminAccess(userId, sessionClaims, sessionId, false, { refreshClerkAuthority: true })) {
-      return { access: "admin", sessionId, userId };
-    }
-
-    const at = new Date().toISOString();
-    const coverage = await createSupabaseAdminClient().from("ready_wardrobe_pilot_coverage")
-      .select("clerk_user_id").eq("clerk_user_id", userId).lte("starts_at", at).gt("ends_at", at)
-      .abortSignal(AbortSignal.timeout(4000)).maybeSingle();
-    if (coverage.error || coverage.data?.clerk_user_id !== userId) return locked;
-
-    const clerk = await clerkClient();
-    const [user, session, profile] = await Promise.all([
-      clerk.users.getUser(userId),
-      clerk.sessions.getSession(sessionId),
-      loadReadyActiveProfile(userId),
+    const session = await auth();
+    sessionId = session.sessionId;
+    if (!session.userId || !sessionId) return { sessionId };
+    const [legal, identity] = await Promise.all([
+      loadAccountLegalGateState(),
+      verifyCasterSessionIdentity(session.userId, sessionId),
     ]);
-    if (!profile?.profile_completed || user.id !== userId || user.banned || user.locked ||
-      user.privateMetadata.ironclad_fixture_source !== "staging_synthetic_uat" ||
-      session.id !== sessionId || session.userId !== userId || session.status !== "active" ||
-      !Number.isFinite(session.expireAt) || session.expireAt <= Date.now()) return locked;
-    return { access: "subscriber", sessionId, userId };
+    if (legal.status !== "satisfied" || identity.status !== "open" || !identity.emailVerified) return { sessionId };
+    const role = (session.sessionClaims?.metadata as { role?: unknown } | undefined)?.role;
+    return { sessionId, actor: session.userId, isAdmin: identity.administrator && role === "admin" };
   } catch {
-    return locked;
+    return { sessionId };
   }
 }
 
+export async function getWardrobeAuthority(): Promise<WardrobeAuthority> {
+  const identity = await loadWardrobeIdentity();
+  if ("actor" in identity) {
+    try {
+      const { data, error } = await createSupabaseAdminClient().rpc("ready_wardrobe_access", {
+        p_actor: identity.actor,
+        p_is_admin: identity.isAdmin,
+      }).abortSignal(AbortSignal.timeout(4000));
+      if (!error && (data === "caster" || data === "admin")) return { ...identity, access: data };
+    } catch {
+      // Keep protected assets inaccessible when the database cannot verify access.
+    }
+  }
+  return { access: "locked", sessionId: identity.sessionId };
+}
+
+export async function saveWardrobeOutfit(authority: Exclude<WardrobeAuthority, { access: "locked" }>, outfit: WardrobeSelection) {
+  const { data, error } = await createSupabaseAdminClient().rpc("ready_wardrobe_save_outfit", {
+    p_actor: authority.actor,
+    p_is_admin: authority.isAdmin,
+    p_item_ids: pilotWardrobeItems(outfit.itemIds),
+    p_catalogue_item_ids: outfit.itemIds,
+    p_dynamite_restore: outfit.dynamiteRestore ?? null,
+  }).abortSignal(AbortSignal.timeout(4000));
+  if (error) throw new Error("Could not save the Ready wardrobe.");
+  return data as { status: "ok"; access: "admin" | "caster" } | { status: "locked" | "invalid" } | null;
+}
+
 export async function getWardrobeState(): Promise<WardrobeState> {
-  const authority = await getWardrobeAuthority();
-  const { access, sessionId } = authority;
-  if (authority.access === "locked") return { ...emptyWardrobe, sessionId };
-  const { data, error } = await createSupabaseAdminClient().from("ready_wardrobe_pilot_profiles")
-    .select("item_ids,catalogue_item_ids,dynamite_restore").eq("clerk_user_id", authority.userId)
-    .abortSignal(AbortSignal.timeout(4000)).maybeSingle();
+  const identity = await loadWardrobeIdentity();
+  const { sessionId } = identity;
+  if (!("actor" in identity)) return { ...emptyWardrobe, sessionId };
+  const { data, error } = await createSupabaseAdminClient().rpc("ready_wardrobe_get_outfit", {
+    p_actor: identity.actor,
+    p_is_admin: identity.isAdmin,
+  }).abortSignal(AbortSignal.timeout(4000));
   if (error) throw new Error("Could not load the saved Ready wardrobe.");
-  const pilot = parseWardrobeSelection(data?.item_ids) ?? [];
-  const saved = parseWardrobeOutfit(data?.catalogue_item_ids, data?.dynamite_restore);
+  const access = data?.access;
+  if (access !== "admin" && access !== "caster") return { ...emptyWardrobe, sessionId };
+  const outfit = data.outfit;
+  const pilot = parseWardrobeSelection(outfit?.item_ids) ?? [];
+  const saved = parseWardrobeOutfit(outfit?.catalogue_item_ids, outfit?.dynamite_restore);
   if (!saved) return { access, sessionId, itemIds: pilot };
   const projected = pilotWardrobeItems(saved.itemIds);
   if (projected.length === pilot.length && projected.every(id => pilot.includes(id))) {

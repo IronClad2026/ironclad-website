@@ -6,7 +6,7 @@ import { requireCurrentAccountLegalAcceptance } from "@/lib/account-legal-mutati
 import { hasCurrentPatch2AdminAccess } from "@/lib/patch2-admin-access";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 import { isReadyCategoryId, type ReadyCategoryId } from "./catalogue";
-import { isReadyStagingEnabled } from "./review-access";
+import { isReadyEngagementEnabled } from "./review-access";
 import { READY_SUGGESTION_MAX_LENGTH } from "./suggestion-contract";
 
 export const readySuggestionStatuses = ["new", "reviewed", "added"] as const;
@@ -75,7 +75,7 @@ function normalizeSuggestion(value: unknown): ReadyTopicSuggestion {
 }
 
 async function currentAdmin() {
-  if (!isReadyStagingEnabled()) return null;
+  if (!isReadyEngagementEnabled()) return null;
   const identity = await auth().catch(() => null);
   if (!identity?.userId || !await hasCurrentPatch2AdminAccess(identity.userId, identity.sessionClaims, identity.sessionId)) return null;
   return identity;

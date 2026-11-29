@@ -18,6 +18,7 @@ const PUBLIC_ROUTE_ROOTS = [
 const SELF_AUTHENTICATED_API_ROOTS = ["/api/match-proofs"] as const;
 
 const SELF_AUTHENTICATED_EXACT_API_PATHS = [
+  "/api/polls",
   "/api/internal/transactional-email",
   "/api/notifications/click",
   "/api/partners/v1/tournaments",
@@ -48,6 +49,14 @@ export function isSelfAuthenticatedApiPathname(pathname: string) {
         pathname === routeRoot || pathname.startsWith(`${routeRoot}/`),
     )
   );
+}
+
+export function isIndependentWardrobeRequest(pathname: string, method: string, hasServerAction: boolean) {
+  if (hasServerAction) return false;
+  const read = method === "GET" || method === "HEAD";
+  if (pathname === "/api/ready/wardrobe") return read || method === "POST";
+  return read && (pathname === "/profile/ready" ||
+    /^\/api\/ready\/wardrobe\/assets\/[a-z0-9_]+\/[a-z0-9.-]+$/.test(pathname));
 }
 
 // Only the three implemented route shapes bypass Clerk session protection.

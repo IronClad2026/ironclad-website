@@ -2,6 +2,7 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 import { type NextFetchEvent, type NextRequest, NextResponse } from "next/server";
 import {
   casterRouteAccess,
+  isIndependentWardrobeRequest,
   isPublicPathname,
   isSelfAuthenticatedApiPathname,
 } from "@/lib/route-access";
@@ -18,7 +19,7 @@ import {
   isCasterPublicHomeRead,
 } from "@/lib/caster/routes";
 import { unavailableCasterProfileResponse } from "@/lib/caster/unavailable-profile-response";
-import { isReadyStagingEnabled } from "@/lib/ready/review-access";
+import { isReadyEnabled } from "@/lib/ready/review-access";
 import { isReadyWardrobePilotEnabled } from "@/lib/wardrobe/environment";
 import {
   buildPublicProfileNoticeUrl,
@@ -65,12 +66,9 @@ const authenticatedProxy = clerkMiddleware(async (auth, request) => {
 
   const isReadyAssetRead = isPageRead &&
     (pathname === "/mascot-v6/assets/interaction.json" || pathname === "/mascot-v6/assets/ironclad.glb") &&
-    isReadyStagingEnabled();
-  const isWardrobePilotRoute = isReadyWardrobePilotEnabled() && (
-    (isPageRead && pathname === "/profile/ready") ||
-    pathname === "/api/ready/wardrobe" ||
-    pathname.startsWith("/api/ready/wardrobe/assets/")
-  );
+    isReadyEnabled();
+  const isWardrobePilotRoute = isReadyWardrobePilotEnabled() &&
+    isIndependentWardrobeRequest(pathname, request.method, requestHeaders.has("next-action"));
   if (
     !isPublicPathname(pathname) &&
     !isSelfAuthenticatedApiPathname(pathname) &&
@@ -100,6 +98,13 @@ const authenticatedProxy = clerkMiddleware(async (auth, request) => {
 
   const notice = await loadPublicGamingProfileNotice(userId);
   if (notice === "required" || notice === "unavailable") {
+    // Wardrobe handlers check the Clerk session, legal state and their own
+    // database entitlement. The document uses the normal account legal gate.
+    if (notice === "required" && isWardrobePilotRoute) {
+      const response = NextResponse.next({ request: { headers: requestHeaders } });
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
     // This marker only selects the read-only homepage. The existing notice
     // remains required for other pages, APIs and every Server Action.
     if (notice === "required" && casterOrigin && sessionId &&
@@ -137,6 +142,10 @@ function continueStandalone(request: NextRequest) {
 }
 
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
+  if (isIndependentWardrobeRequest(request.nextUrl.pathname, request.method, request.headers?.has("next-action") ?? false) &&
+    !isReadyWardrobePilotEnabled()) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
   // Clerk can redirect from its session handshake before the callback runs.
   // Serve the standalone invitation shell first so the browser clears the
   // fragment before any redirect can carry it to the identity provider.

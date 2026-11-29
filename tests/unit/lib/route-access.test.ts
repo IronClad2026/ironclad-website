@@ -1,8 +1,30 @@
 import { describe, expect, it } from "vitest";
 import {
+  isIndependentWardrobeRequest,
   isPublicPathname,
   isSelfAuthenticatedApiPathname,
 } from "@/lib/route-access";
+
+describe("independent Wardrobe access", () => {
+  it.each([
+    ["/profile/ready", "GET"], ["/profile/ready", "HEAD"],
+    ["/api/ready/wardrobe", "GET"], ["/api/ready/wardrobe", "POST"],
+    ["/api/ready/wardrobe/assets/eyewear_smoked_aviators/fitted.webp", "HEAD"],
+  ])("permits only the implemented %s %s without inheriting the exception for server actions", (path, method) => {
+    expect(isIndependentWardrobeRequest(path, method, false)).toBe(true);
+    expect(isIndependentWardrobeRequest(path, method, true)).toBe(false);
+  });
+
+  it.each([
+    ["/dashboard", "GET"], ["/profile/ready", "POST"],
+    ["/api/ready/wardrobe", "DELETE"], ["/api/ready/wardrobe/assets/aviators/fitted.webp", "POST"],
+    ["/api/ready/wardrobe/assets/aviators/extra/fitted.webp", "GET"],
+    ["/api/ready/wardrobe/assets/%2f/fitted.webp", "GET"],
+    ["/api/ready/wardrobe-admin", "POST"], ["/api/steam/connect", "GET"],
+  ])("keeps %s %s outside the exception", (path, method) => {
+    expect(isIndependentWardrobeRequest(path, method, false)).toBe(false);
+  });
+});
 
 describe("public route access", () => {
   it.each([
@@ -23,6 +45,7 @@ describe("public route access", () => {
     "/players/11111111-1111-4111-8111-111111111111/avatar",
     "/announcements",
     "/news",
+    "/news/",
   ])("allows the intended public pathname %s", (pathname) => {
     expect(isPublicPathname(pathname)).toBe(true);
   });
@@ -49,7 +72,7 @@ describe("public route access", () => {
     "/documents-rules-ppa-private/ironclad-privacy-policy-v1.0.pdf",
     "/announcements-private",
     "/news-private",
-    "/newsletter",
+    "/news.example",
   ])("keeps the pathname %s protected", (pathname) => {
     expect(isPublicPathname(pathname)).toBe(false);
   });
@@ -63,6 +86,7 @@ describe("self-authenticated API route access", () => {
     "/api/match-proofs/22222222-2222-4222-8222-222222222222/report-group/11111111-1111-4111-8111-111111111111/replay",
     "/api/internal/transactional-email",
     "/api/notifications/click",
+    "/api/polls",
     "/api/ready/suggestions",
     "/api/partners/v1/tournaments",
     "/api/partners/v1/tournaments/hold-the-line",
@@ -81,6 +105,12 @@ describe("self-authenticated API route access", () => {
 
   it.each([
     "/api",
+    "/api/cron",
+    "/api/cron/combat-highlights-cleanup/",
+    "/api/cron/combat-highlights-cleanup/run",
+    "/api/cron/combat-highlights-cleanup-private",
+    "/api/cron/combat-highlights-cleanups",
+    "/api/cron/combat-highlights-cleanup.example",
     "/api/match-proof",
     "/api/match-proofs-private",
     "/api/match-proofs.example",

@@ -23,9 +23,19 @@
   padding-bottom: 0.75rem;
 }
 
-.railLabel,
-.publicProfile {
+.railLabel {
   display: none;
+}
+
+.publicProfile {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  margin-inline-start: 0.3rem;
+  color: var(--dashboard-muted);
+  font-size: 0.78rem;
 }
 
 .navigation {
@@ -46,11 +56,17 @@
   color: var(--dashboard-muted);
   font-size: 0.81rem;
   font-weight: 650;
+  overflow-wrap: anywhere;
   text-align: center;
 }
 
 .navigation a svg { display: none; }
 .navigation a:hover { color: var(--dashboard-text); }
+.navigation a:focus-visible,
+.publicProfile:focus-visible {
+  outline: 2px solid var(--dashboard-amber);
+  outline-offset: 2px;
+}
 .navigation a[aria-current] {
   border-color: var(--dashboard-amber);
   color: var(--dashboard-text);
@@ -219,15 +235,10 @@
   }
   .navigation a[aria-current] svg { color: var(--dashboard-amber); }
   .publicProfile {
-    display: flex;
-    align-items: center;
+    width: auto;
     justify-content: space-between;
-    gap: 0.4rem;
-    min-height: 2.75rem;
     margin: 1rem 0.4rem 0;
     border-top: 1px solid var(--dashboard-line);
-    color: var(--dashboard-muted);
-    font-size: 0.78rem;
   }
   .publicProfile:hover { color: var(--dashboard-text); }
   .content {

@@ -1,5 +1,4 @@
-export const readyWardrobeHref = "/dashboard?wardrobe=open#ready-wardrobe";
-export const readyWardrobeOpenEvent = "ready-wardrobe:open";
+export const readyWardrobeHref = "/profile/ready";
 
 export const wardrobeItems = [
   { id: "eyewear_smoked_aviators", name: "Smoked Aviators", slot: "eyes" },
@@ -25,7 +24,7 @@ export const wardrobeItems = [
 ] as const;
 
 export type WardrobeItemId = (typeof wardrobeItems)[number]["id"];
-export type WardrobeAccess = "locked" | "admin" | "subscriber";
+export type WardrobeAccess = "locked" | "admin" | "caster";
 export type WardrobeSelection = { itemIds: WardrobeItemId[]; dynamiteRestore?: WardrobeItemId[] | null };
 export type WardrobeState = WardrobeSelection & {
   access: WardrobeAccess;

@@ -3,6 +3,8 @@ import type { CasterAdminResult } from "./admin-application-contracts";
 
 export const CASTER_MODERATION_PATH = "/admin/casters/moderation";
 
+export type CasterWardrobeEntitlement = { status: "ok"; granted: boolean; eligible: boolean };
+
 export const membershipLabels: Record<CasterMembershipStatus, string> = {
   active: "Active",
   suspended: "Suspended",

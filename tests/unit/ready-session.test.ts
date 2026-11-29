@@ -20,6 +20,7 @@ it("checks account closure through the scoped server lookup only after fixture a
     NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_example",
     CLERK_SECRET_KEY: "sk_test_example",
     READY_STAGING_REVIEW_ALIASES: "TestAcademy1",
+    READY_ENGAGEMENT_ENABLED: "true",
   })) vi.stubEnv(key, value);
   vi.mocked(auth).mockResolvedValue({ userId: "actor", sessionId: "session" } as Awaited<ReturnType<typeof auth>>);
   const fixture = { id: "actor", banned: false, locked: false, privateMetadata: {

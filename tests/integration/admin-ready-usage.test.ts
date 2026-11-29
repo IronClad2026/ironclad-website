@@ -39,6 +39,7 @@ describe("Admin Ready usage access", () => {
     vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "pk_test_fixture");
     vi.stubEnv("CLERK_SECRET_KEY", "sk_test_fixture");
     vi.stubEnv("READY_STAGING_REVIEW_ALIASES", "TestAcademy1");
+    vi.stubEnv("READY_ENGAGEMENT_ENABLED", "true");
 
     mocks.auth.mockResolvedValue(identity);
     mocks.user.mockResolvedValue(clerkUser);
@@ -58,6 +59,12 @@ describe("Admin Ready usage access", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
+  });
+
+  it("keeps engagement off without an explicit opt-in, even for a Staging reviewer", async () => {
+    vi.stubEnv("READY_ENGAGEMENT_ENABLED", "false");
+    await expect(loadReadyUsageReport({})).resolves.toEqual({ status: "unauthorized" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
   it("checks account and role before querying, rechecks after, and reports trusted distinct counts", async () => {

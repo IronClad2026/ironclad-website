@@ -1,7 +1,6 @@
-import { getWardrobeAuthority, getWardrobeState } from "@/lib/wardrobe/access";
-import { parseWardrobeOutfit, pilotWardrobeItems, type WardrobeSelection } from "@/lib/wardrobe/catalogue";
+import { getWardrobeAuthority, getWardrobeState, saveWardrobeOutfit } from "@/lib/wardrobe/access";
+import { parseWardrobeOutfit, type WardrobeSelection } from "@/lib/wardrobe/catalogue";
 import { isReadyWardrobePilotEnabled } from "@/lib/wardrobe/environment";
-import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 
 const headers = { "Cache-Control": "private, no-store, max-age=0" };
 
@@ -16,7 +15,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   if (!isReadyWardrobePilotEnabled()) return Response.json({}, { status: 404, headers });
-  if (request.headers.get("origin") !== new URL(request.url).origin ||
+  if (request.headers.has("next-action") || request.headers.get("origin") !== new URL(request.url).origin ||
     request.headers.get("content-type") !== "application/json") {
     return Response.json({}, { status: 403, headers });
   }
@@ -46,13 +45,15 @@ export async function POST(request: Request) {
     void reader.cancel().catch(() => {});
   }
   if (!outfit) return Response.json({}, { status: 400, headers });
-  const result = await createSupabaseAdminClient().from("ready_wardrobe_pilot_profiles").upsert({
-    clerk_user_id: authority.userId,
-    item_ids: pilotWardrobeItems(outfit.itemIds),
-    catalogue_item_ids: outfit.itemIds,
-    dynamite_restore: outfit.dynamiteRestore ?? null,
-    updated_at: new Date().toISOString(),
-  }, { onConflict: "clerk_user_id" }).abortSignal(AbortSignal.timeout(4000));
-  if (result.error) return Response.json({}, { status: 503, headers });
-  return Response.json({ access: authority.access, sessionId: authority.sessionId, ...outfit }, { headers });
+  try {
+    const result = await saveWardrobeOutfit(authority, outfit);
+    if (result?.status === "locked") return Response.json({}, { status: 403, headers });
+    if (result?.status === "invalid") return Response.json({}, { status: 400, headers });
+    if (result?.status === "ok" && (result.access === "admin" || result.access === "caster")) {
+      return Response.json({ access: result.access, sessionId: authority.sessionId, ...outfit }, { headers });
+    }
+  } catch {
+    // A failed atomic save keeps the previous outfit.
+  }
+  return Response.json({}, { status: 503, headers });
 }

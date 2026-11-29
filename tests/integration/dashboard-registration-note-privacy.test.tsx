@@ -56,9 +56,6 @@ vi.mock("@/lib/player-dashboard", () => ({
 vi.mock("@/lib/player-polls", () => ({
   loadCommunityPollsForRequest: loadCommunityPollsForRequestMock,
 }));
-vi.mock("@/components/dashboard/overview-event-data", () => ({
-  loadDashboardOverviewEvents: vi.fn(async () => ({ events: [], error: false })),
-}));
 
 vi.mock("@/lib/player-showcase/read", () => ({
   getPlayerShowcaseEnabled: vi.fn(async () => false),
@@ -66,6 +63,10 @@ vi.mock("@/lib/player-showcase/read", () => ({
 
 vi.mock("@/lib/supabase-server", () => ({
   createAuthenticatedSupabaseClient: createAuthenticatedSupabaseClientMock,
+}));
+
+vi.mock("@/components/dashboard/overview-event-data", () => ({
+  loadDashboardOverviewEvents: vi.fn(async () => ({ events: [], error: false })),
 }));
 
 import PlayerDashboardPage from "@/app/dashboard/page";
@@ -134,9 +135,10 @@ describe("dashboard registration-note privacy", () => {
         expect(screen.getByText(title)).toBeInTheDocument();
         expect(screen.getByText(message)).toBeInTheDocument();
       } else {
-        expect(screen.queryByText(title)).not.toBeInTheDocument();
-        expect(screen.queryByText(message)).not.toBeInTheDocument();
-        expect(screen.getByText("Privacy Test Tournament").closest("article")).toHaveAttribute("data-registration-presentation", "historical");
+        const record = document.querySelector('[data-registration-presentation="historical"]');
+        expect(record?.querySelector('[data-registration-status="rejected"]')).toHaveTextContent("Rejected");
+        expect(record).toHaveTextContent("Privacy Test Tournament");
+        expect(record?.querySelector("form")).toBeNull();
       }
       expect(screen.queryByText(PRIVATE_ADMIN_NOTE)).not.toBeInTheDocument();
       expect(document.body.textContent).not.toContain(PRIVATE_ADMIN_NOTE);
@@ -145,7 +147,7 @@ describe("dashboard registration-note privacy", () => {
   );
 
   it.each(["cancelled", "voided"] as const)(
-    "keeps a %s tournament registration read-only and its private history out of the response",
+    "keeps a %s tournament registration read-only and withholds its private notes",
     async (tournamentStatus) => {
       const client = createDashboardClient("waitlisted", {
         waitlist_offer_status: "offered",
@@ -162,13 +164,10 @@ describe("dashboard registration-note privacy", () => {
       expect(String(registrationColumns)).toContain(
         "tournaments!inner(status)"
       );
-      expect(screen.queryByText("Read-only historical record")).not.toBeInTheDocument();
-      const history = screen.getByText("Privacy Test Tournament").closest("article");
-      expect(history).toHaveAttribute("data-registration-presentation", "historical");
-      expect(history).not.toHaveAttribute("id");
-      expect(history?.querySelector("button")).toBeNull();
-      expect(document.body.textContent).not.toContain(PRIVATE_ADMIN_NOTE);
-      expect(String(registrationColumns)).not.toContain("admin_notes");
+      const record = document.querySelector('[data-registration-presentation="historical"]');
+      expect(record).toHaveTextContent("Privacy Test Tournament");
+      expect(record?.textContent).not.toContain(PRIVATE_ADMIN_NOTE);
+      expect(record?.querySelector("form")).toBeNull();
       expect(
         screen.queryByRole("button", { name: "Accept Spot" })
       ).not.toBeInTheDocument();

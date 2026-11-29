@@ -153,10 +153,11 @@ export default async function PlayerDashboardPage() {
   const { current: currentRegistrations, previous: pastRegistrations } =
     groupDashboardRegistrations(registrations);
   const spotlight = buildDashboardOverviewEvent({
-    notifications: career.notifications,
+    notifications: career.error ? [] : career.notifications,
     registrations: currentRegistrations,
     events: eventState.events,
     profileCompleted: profile?.profile_completed === true,
+    t,
   });
   const priority = getCompetitionPriority(
     career.error ? [] : career.notifications,
@@ -198,7 +199,8 @@ export default async function PlayerDashboardPage() {
         </div>
       )}
       {pastRegistrations.length > 0 && (
-        <DashboardDisclosure icon={ClipboardList} title="Past registrations" detail={formatDashboardRegistrationCount(pastRegistrations.length, locale, t)}>
+        <DashboardDisclosure icon={ClipboardList} title={t("dashboard.redesign.pastRegistrations")}
+          detail={formatDashboardRegistrationCount(pastRegistrations.length, locale, t)} id="past-registrations">
           <div className="grid gap-2">
             {pastRegistrations.map(registration => (
               <RegistrationCard key={registration.id} registration={registration} locale={locale} t={t} historical />
@@ -229,9 +231,19 @@ export default async function PlayerDashboardPage() {
       <DashboardSections
         wardrobeEnabled={isReadyWardrobePilotEnabled()}
         profileHref={profile ? `/players/${encodeURIComponent(profile.id)}` : null}
+        copy={{
+          navigation: t("dashboard.redesign.sections"),
+          dashboard: t("dashboard.hero.title"),
+          overview: t("dashboard.redesign.overview"),
+          wardrobe: t("dashboard.redesign.wardrobe"),
+          hub: t("dashboard.redesign.hub"),
+          publicProfile: t("dashboard.redesign.publicProfile"),
+          closeWardrobe: t("dashboard.redesign.closeWardrobe"),
+          fullWardrobe: t("dashboard.redesign.fullWardrobe"),
+        }}
         introduction={<>
           <DashboardIdentity profile={profile} error={Boolean(profileResult.error)} locale={locale} t={t} />
-          <DashboardOverviewEvent event={spotlight} locale={locale} />
+          <DashboardOverviewEvent event={spotlight} locale={locale} deadlineFallback={t("dashboard.redesign.spotlight.deadlineFallback")} />
         </>}
         overview={<div className={styles.overviewGrid} data-dashboard-section="current-actions">
           <section className={styles.panel} aria-labelledby="dashboard-competition-title">
@@ -279,17 +291,17 @@ export default async function PlayerDashboardPage() {
           </aside>
         </div>}
         hub={<div className={styles.hub}>
-          <h1 className={styles.viewHeading}>Player hub</h1>
+          <h1 className={styles.viewHeading}>{t("dashboard.redesign.hub")}</h1>
           {career.error
             ? <DashboardError message={careerError ?? t("dashboard.career.loadError")} />
             : <DashboardPerformance statistics={career.statistics} locale={locale} t={t} />}
           <div className={styles.hubGrid}>
             <section className={styles.panel} aria-labelledby="dashboard-career-community">
-              <div className={styles.panelHeading}><h2 id="dashboard-career-community">Career &amp; community</h2></div>
-              <DashboardDisclosure icon={Flag} title={t("dashboard.career.title")} description="Tournaments, championships and match details">
+              <div className={styles.panelHeading}><h2 id="dashboard-career-community">{t("dashboard.redesign.careerCommunity")}</h2></div>
+              <DashboardDisclosure icon={Flag} title={t("dashboard.career.title")} description={t("dashboard.redesign.careerDescription")}>
                 <DashboardCareerHistory matches={career.matchHistory} champions={career.champions} loadError={careerError} />
               </DashboardDisclosure>
-              <DashboardDisclosure icon={Award} title="Badge collection" description="Earned badges, details and pending reveals">
+              <DashboardDisclosure icon={Award} title={t("dashboard.redesign.badges")} description={t("dashboard.redesign.badgesDescription")}>
                 <DashboardBadgesSection
               badgeData={badgeRevealState.status === "success" ? badgeRevealState.badgeData : null}
               pendingReveals={badgeRevealState.status === "success" ? badgeRevealState.pendingReveals : []}
@@ -301,22 +313,23 @@ export default async function PlayerDashboardPage() {
                 />
               </DashboardDisclosure>
 
-              <DashboardDisclosure icon={ListChecks} title="Community polls" description="Ballots and published results">
+              <DashboardDisclosure icon={ListChecks} title={t("dashboard.redesign.polls")} description={t("dashboard.redesign.pollsDescription")}>
                 <div id="community-polls" className={styles.anchor} data-dashboard-section="community">
                   <PollsAndDecisions
                 surface="community"
                 density="compact"
                 initialPolls={communityPolls.polls}
+                initialSnapshot={communityPolls.snapshot}
                 initialError={communityPolls.error}
                   />
                 </div>
               </DashboardDisclosure>
             </section>
             <section className={styles.panel} aria-labelledby="dashboard-profile-settings">
-              <div className={styles.panelHeading}><h2 id="dashboard-profile-settings">Profile &amp; settings</h2></div>
-              <DashboardLink icon={UserRound} href="/profile" title={t(profile?.profile_completed ? "dashboard.profile.viewEdit" : "dashboard.profile.complete")} description="Player details and linked accounts" />
-              {showcaseEnabled && <DashboardLink icon={Images} href="/dashboard/showcase" title={t("showcase.manage")} description="Current Thought and featured achievement" />}
-              {profile && <DashboardDisclosure icon={Eye} title="Profile visibility" description="Discord contact preferences">
+              <div className={styles.panelHeading}><h2 id="dashboard-profile-settings">{t("dashboard.redesign.profileSettings")}</h2></div>
+              <DashboardLink icon={UserRound} href="/profile" title={t(profile?.profile_completed ? "dashboard.profile.viewEdit" : "dashboard.profile.complete")} description={t("dashboard.redesign.profileDescription")} />
+              {showcaseEnabled && <DashboardLink icon={Images} href="/dashboard/showcase" title={t("showcase.manage")} description={t("dashboard.redesign.showcaseDescription")} />}
+              {profile && <DashboardDisclosure icon={Eye} title={t("dashboard.utilities.title")} description={t("dashboard.redesign.visibilityDescription")}>
                 <div id="dashboard-visibility" className={styles.anchor} data-dashboard-section="profile-visibility">
                   <DiscordContactVisibilityCard
                     initialEnabled={Boolean(profile.discord_public_enabled)}
@@ -332,17 +345,18 @@ export default async function PlayerDashboardPage() {
   );
 }
 
-function DashboardDisclosure({ icon: Icon, title, description, detail, name, open, children }: {
+function DashboardDisclosure({ icon: Icon, title, description, detail, name, id, open, children }: {
   icon: LucideIcon;
   title: string;
   description?: string;
   detail?: string;
   name?: string;
+  id?: string;
   open?: boolean;
   children: ReactNode;
 }) {
   return (
-    <details className={styles.disclosure} open={open} data-dashboard-section={name}>
+    <details id={id} className={`${styles.disclosure} ${id ? styles.anchor : ""}`} open={open} data-dashboard-section={name}>
       <summary className={styles.row}>
         <Icon aria-hidden size={17} className={styles.rowIcon} />
         <span className={styles.rowTitle}>

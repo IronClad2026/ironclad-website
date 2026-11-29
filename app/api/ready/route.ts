@@ -4,7 +4,7 @@ import { resolveReadyAnswer } from "@/lib/ready/answer";
 import { readyLink } from "@/lib/ready/catalogue";
 import { readReadyRequest, READY_BODY_LIMIT } from "@/lib/ready/contracts";
 import type { ReadyReply } from "@/lib/ready/contracts";
-import { isReadyStagingEnabled } from "@/lib/ready/review-access";
+import { isReadyEnabled } from "@/lib/ready/review-access";
 import { loadReadyAccess } from "@/lib/ready/session";
 import { allowReadyGuestRequest, allowReadyRequest } from "@/lib/ready/usage";
 
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
     };
     return NextResponse.json(body, { status, headers });
   };
-  if (!isReadyStagingEnabled()) return send({ text: "Ready is unavailable.", actions: [publicRules] }, 404);
+  if (!isReadyEnabled()) return send({ text: "Ready is unavailable.", actions: [publicRules] }, 404);
   if (request.headers.get("origin") !== new URL(request.url).origin) return send({ text: "Open Ready from IronClad and try again." }, 403);
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]);
   try {

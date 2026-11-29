@@ -5,7 +5,10 @@ import ReadyAssistant from "./ReadyAssistant";
 import ReadyPoster from "./ReadyPoster";
 import styles from "./ReadyAssistant.module.css";
 
-export default function ReadyHeader({ wardrobePilotEnabled = false }: { wardrobePilotEnabled?: boolean }) {
+export default function ReadyHeader({ wardrobePilotEnabled = false, engagementEnabled = true }: {
+  wardrobePilotEnabled?: boolean;
+  engagementEnabled?: boolean;
+}) {
   const { isLoaded, isSignedIn, sessionId } = useAuth();
   if (!isLoaded || (isSignedIn && !sessionId)) {
     return (
@@ -19,5 +22,5 @@ export default function ReadyHeader({ wardrobePilotEnabled = false }: { wardrobe
 
   const scope = sessionId ?? "visitor";
   return <ReadyAssistant key={scope} workspaceScope={scope} signedIn={isSignedIn === true}
-    wardrobePilotEnabled={wardrobePilotEnabled} />;
+    wardrobePilotEnabled={wardrobePilotEnabled} engagementEnabled={engagementEnabled} />;
 }

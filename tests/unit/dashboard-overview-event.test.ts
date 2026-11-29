@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buildDashboardOverviewEvent, isDashboardResultReviewable, type DashboardOverviewTournament } from "@/components/dashboard/overview-event-presentation";
 import type { PlayerRegistration } from "@/components/dashboard/registration-presentation";
 import type { DashboardNotification } from "@/lib/player-dashboard";
+import english from "@/lib/i18n/dictionaries/en/account-dashboard";
+import { translate } from "@/lib/i18n/translate";
 
 const now = Date.parse("2026-11-24T08:00:00Z");
 const later = "2026-11-24T10:00:00Z";
@@ -29,7 +31,8 @@ const notification: DashboardNotification = {
   confirmationDeadlineAt: later, finalizedAt: null, canConfirm: true, canDispute: true,
 };
 const select = (overrides: Partial<Parameters<typeof buildDashboardOverviewEvent>[0]> = {}) =>
-  buildDashboardOverviewEvent({ notifications: [], registrations: [], events: [event], profileCompleted: true, now, ...overrides });
+  buildDashboardOverviewEvent({ notifications: [], registrations: [], events: [event], profileCompleted: true, now,
+    t: (path, values) => translate(english, path, values), ...overrides });
 
 describe("Dashboard next tournament action", () => {
   it("puts the earliest actionable result or no-show ahead of registration offers and event entry", () => {

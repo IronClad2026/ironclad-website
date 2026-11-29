@@ -1,9 +1,10 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import { loadAccountLegalGateState } from "@/lib/account-legal-acceptance";
 import { READY_CATALOGUE_VERSION, READY_MENU_VERSION } from "@/lib/ready/catalogue";
-import { isReadyStagingEnabled } from "@/lib/ready/review-access";
+import { IRONCLAD_PRODUCTION_ORIGIN } from "@/lib/ironclad-release-environment";
+import { isReadyEngagementEnabled, isReadyProductionEnabled } from "@/lib/ready/review-access";
 import { loadReadyAccess } from "@/lib/ready/session";
 import { readReadySuggestion } from "@/lib/ready/suggestion-contract";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
@@ -56,17 +57,21 @@ async function readInput(request: Request) {
   }
 }
 
-function rateKey(request: Request, secret: string, userId?: string) {
-  // Vercel supplies this header in the only deployment accepting submissions.
+function rateMaterial(request: Request, userId?: string) {
+  // Only the verified Vercel ingress supplies this header.
   // Never use a client-supplied forwarding chain or persist an address.
   const address = request.headers.get("x-vercel-forwarded-for")?.trim() ?? "";
   const actor = userId ? `account:${userId}` : `guest:${isIP(address) ? address : "unknown"}`;
-  return createHmac("sha256", secret).update("ready-topic-suggestion:v1:").update(actor).digest("hex");
+  return "ready-topic-suggestion:v1:" + actor;
 }
 
 export async function POST(request: Request) {
-  if (!isReadyStagingEnabled()) return send({ error: "unavailable" }, 404);
-  if (request.headers.get("origin") !== new URL(request.url).origin) return send({ error: "forbidden" }, 403);
+  if (!isReadyEngagementEnabled()) return send({ error: "unavailable" }, 404);
+  const production = isReadyProductionEnabled();
+  const origin = new URL(request.url).origin;
+  if (request.headers.get("origin") !== origin || (production && origin !== IRONCLAD_PRODUCTION_ORIGIN)) {
+    return send({ error: "forbidden" }, 403);
+  }
   const input = await readInput(request);
   if (!input) return send({ error: "invalid" }, 400);
 
@@ -84,18 +89,31 @@ export async function POST(request: Request) {
       ]);
       if (legal.status === "unavailable" || account.error) return send({ error: "unavailable" }, 503);
       if (legal.status !== "satisfied" || account.data?.account_closed_at) return send({ error: "forbidden" }, 403);
+      if (production) {
+        const open = await database.rpc("caster_phase1_account_open", { p_actor: userId }).abortSignal(AbortSignal.timeout(4_000));
+        if (open.error) return send({ error: "unavailable" }, 503);
+        if (open.data !== true) return send({ error: "forbidden" }, 403);
+      }
     }
 
-    const secret = process.env.READY_USAGE_HMAC_KEY;
-    if (!secret || secret.length < 32) return send({ error: "unavailable" }, 503);
-    const { data, error } = await database.rpc("submit_ready_topic_suggestion", {
+    const fields = {
       p_id: input.submissionId,
       p_description: input.description,
       p_category: input.categoryId,
       p_menu: READY_MENU_VERSION,
       p_catalogue: READY_CATALOGUE_VERSION,
-      p_rate_key: rateKey(request, secret, userId),
-    }).abortSignal(AbortSignal.any([request.signal, AbortSignal.timeout(4_000)]));
+    };
+    const material = rateMaterial(request, userId);
+    const secret = process.env.READY_USAGE_HMAC_KEY;
+    if (!production && (!secret || secret.length < 32)) return send({ error: "unavailable" }, 503);
+    const operation = production
+      ? database.rpc("submit_ready_topic_suggestion_with_private_quota", {
+        ...fields, p_rate_source: createHash("sha256").update(material).digest("hex"),
+      })
+      : database.rpc("submit_ready_topic_suggestion", {
+        ...fields, p_rate_key: createHmac("sha256", secret!).update(material).digest("hex"),
+      });
+    const { data, error } = await operation.abortSignal(AbortSignal.any([request.signal, AbortSignal.timeout(4_000)]));
 
     if (error) return send({ error: "unavailable" }, 503);
     if (data === "stored" || data === "duplicate") return send({ saved: true });

@@ -58,6 +58,10 @@ export default function DashboardIdentity({
                   </span>
                   {t("dashboard.profile.currentElo")}
                 </p>
+                <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${complete ? "text-emerald-300" : "text-orange-300"}`}>
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                  {t(complete ? "dashboard.profile.completeStatus" : "dashboard.profile.incompleteStatus")}
+                </span>
                 {!complete && (
                   <Link href="/profile" className="rounded-sm py-2 text-sm font-semibold text-orange-200 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-orange-300">
                     {t("dashboard.profile.complete")}
@@ -68,7 +72,7 @@ export default function DashboardIdentity({
             <dl className="col-start-2 flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-xs leading-5 text-zinc-400">
               {profile.in_game_name && profile.in_game_name !== profile.display_name && (
                 <div className="min-w-0">
-                  <dt className="sr-only">In-game name</dt>
+                  <dt className="sr-only">{t("homeAccount.inGameName")}</dt>
                   <dd className="break-words">{profile.in_game_name}</dd>
                 </div>
               )}

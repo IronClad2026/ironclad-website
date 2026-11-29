@@ -123,6 +123,10 @@ try {
   for (const name of migrations.slice(transition)) await applyMigration(name);
   await client.run(`set fixture.caster_verified_history='${verifiedId}';\n` + read("tests/database/caster-tournament-media.sql"));
   console.log("PASS complete migration replay and caster Tournament Media publication, scope, moderation, legacy preservation and account lifecycle");
+  await client.run(read("tests/database/caster-privacy-retention.sql"));
+  await client.run(read("tests/database/combined-ready-retention-control.sql"));
+  await client.run(read("tests/database/ready-wardrobe-caster-entitlements.sql"));
+  console.log("PASS Staging privacy and individual Wardrobe prerequisites; both routine cleanup controls remain disabled");
 
   await assertProtected("anon", `select public.caster_media_public_tournaments(array['${uuid(1)}'::uuid]);`);
   await assertProtected("authenticated", "select public.caster_media_owner('user_CasterPhase3Other');");

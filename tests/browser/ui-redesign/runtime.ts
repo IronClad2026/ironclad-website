@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { resolveLocale } from "@/lib/i18n/config";
+import { isLocale } from "@/lib/i18n/config";
 import {
   badgeFixture, careerFixture, fixtureDate, fixturePlayerId, fixtureUserId,
   notificationFixture, parameters, profileFixture, registrationFixtures,
@@ -19,11 +19,36 @@ declare global {
   }
 }
 window.__uiFixture ??= { actions: [], navigations: [], blockedRequests: [] };
+// Exercise the product's real pathname-dependent registration navigation while
+// keeping the rendered document and every fixture resource on the local origin.
+if (parameters().get("surface") === "dashboard") {
+  history.replaceState(null, "", `/dashboard${location.search}${location.hash}`);
+}
 
 const nativeFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);
   const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+  if (url.origin === location.origin && url.pathname === "/api/ready/wardrobe" && method === "GET" &&
+    parameters().get("surface") === "dashboard" && parameters().has("wardrobePilot")) {
+    return Promise.resolve(Response.json({ access: "locked", sessionId: "sess_ui_fixture", itemIds: [] }));
+  }
+  if (url.origin === location.origin && url.pathname === "/api/polls" && method === "GET") {
+    const surface = url.searchParams.get("surface");
+    const tournamentId = url.searchParams.get("tournamentId");
+    if ((surface === "community" && tournamentId === null) ||
+        (surface === "tournament" && tournamentId === pollFixture().tournamentId)) {
+      window.__uiFixture.actions.push("fixture:polls-snapshot");
+      const signedIn = fixtureSignedIn();
+      return Promise.resolve(Response.json({
+        surface, tournamentId,
+        public: surface === "community" ? { status: "not_applicable" } : { status: "loaded", polls: [] },
+        private: signedIn ? { status: "loaded", polls: surface === "tournament" ? [pollFixture(true)] : [] } : { status: "not_applicable" },
+        accountState: signedIn ? "active" : "anonymous",
+        viewerContext: { userId: signedIn ? fixtureUserId : null, sessionId: signedIn ? "sess_ui_fixture" : null },
+      }));
+    }
+  }
   if (url.origin !== location.origin || url.pathname.startsWith("/api/") || method !== "GET") {
     window.__uiFixture.blockedRequests.push(url.pathname);
     return Promise.reject(new Error("UI fixture blocked an external or API request."));
@@ -64,20 +89,21 @@ export function fixtureNavigate(destination: string) {
   history.replaceState(null, "", `/tests/browser/ui-redesign/?${current}${requested.hash}`);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
-// Next exposes one context router; retain that identity across query renders.
-const fixtureRouter = { push: fixtureNavigate, replace: fixtureNavigate, refresh() {
+export const useRouter = () => ({ push: fixtureNavigate, replace: fixtureNavigate, refresh() {
   window.__uiFixture.refreshes = (window.__uiFixture.refreshes ?? 0) + 1;
   window.__uiFixture.onServerRefresh?.();
-} };
-export const useRouter = () => fixtureRouter;
+} });
 export const usePathname = () => parameters().get("surface") === "dashboard" ? "/dashboard" : "/tournaments";
 export function useSearchParams() { const search = useSyncExternalStore(subscribe, () => location.search, () => ""); return new URLSearchParams(search); }
 const fixtureToken = async () => null;
 const fixtureSignedIn = () => parameters().get("surface") === "dashboard" || parameters().has("pollRefresh");
-export const useAuth = () => ({ isLoaded: true, isSignedIn: fixtureSignedIn(), userId: fixtureSignedIn() ? fixtureUserId : null, getToken: fixtureToken });
+export const useAuth = () => ({ isLoaded: true, isSignedIn: fixtureSignedIn(), userId: fixtureSignedIn() ? fixtureUserId : null, sessionId: fixtureSignedIn() ? "sess_ui_fixture" : null, getToken: fixtureToken });
 export const auth = async () => ({ userId: fixtureUserId, sessionClaims: { metadata: { role: "player" } } });
 export const redirect = (path: string): never => { throw new Error(`Fixture redirect: ${path}`); };
-export const getRequestLocale = async () => resolveLocale(parameters().get("locale"));
+export const getRequestLocale = async () => {
+  const locale = parameters().get("locale");
+  return isLocale(locale) ? locale : "en";
+};
 
 export function createAuthenticatedBrowserSupabaseClient() {
   const reject = (): never => { throw new Error("UI fixture must not contact Supabase."); };
@@ -103,6 +129,17 @@ export async function createAuthenticatedSupabaseClient() {
 export const loadPlayerCareerDashboard = async () => careerFixture();
 export const loadPlayerNotifications = async () => ({ notifications: notificationFixture(), totalCount: notificationFixture().length, unreadCount: notificationFixture().length, error: null });
 export const loadCommunityPollsForRequest = async () => ({ polls: [], error: null });
+export const getPlayerShowcaseEnabled = async () => parameters().has("showcase");
+export const isReadyWardrobePilotEnabled = () => parameters().has("wardrobePilot");
+export const loadDashboardOverviewEvents = async () => ({
+  error: false,
+  events: parameters().has("spotlight") ? [{
+    id: "fixture-event", slug: "fixture-event-1", title: "IronClad Open 1", bannerImageUrl: null,
+    status: "registration_open", registrationEnabled: true, registrationOpenAt: null,
+    registrationCloseAt: "2099-01-01T00:00:00.000Z", startDate: null,
+    brackets: [{ id: "fixture-bracket-0", launchedAt: null, notHeld: false }],
+  }] : [],
+});
 export const loadPlayerTournamentDivisionInvitations = async () => ({ status: "success", invitations: parameters().has("empty") ? [] : [
   { id: "fixture-invitation", status: parameters().has("accepted") ? "accepted" : "pending", createdAt: fixtureDate, invalidationReason: null, targetTournamentId: fixturePlayerId, targetTournamentSlug: "fixture-event-2", targetTournamentTitle: "IronClad Open 2", targetDivisionName: "Academy" },
 ] });
@@ -123,6 +160,3 @@ export async function fixtureAction(name: string, _args: unknown[]) {
   if (name === "loadAuthoritativeNotificationUnreadCount") return { ok: true, unreadCount: notificationFixture().length };
   return { status: "error", ok: false, message: "Local UI fixture: action isolated; no data was changed." };
 }
-
-// Preserve this existing isolated dashboard fixture when the optional feature is off.
-export const getPlayerShowcaseEnabled = async () => false;

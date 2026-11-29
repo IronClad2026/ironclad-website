@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { moderateCaster, searchCasterModeration } from "@/app/admin/casters/moderation-actions";
+import { moderateCaster, searchCasterModeration, setCasterWardrobeAccess } from "@/app/admin/casters/moderation-actions";
 
 const mocks = vi.hoisted(() => ({ enabled: vi.fn(), staff: vi.fn(), legal: vi.fn(), rpc: vi.fn(), revalidate: vi.fn() }));
 vi.mock("@/lib/caster/environment", () => ({ isCasterProgramEnabled: mocks.enabled }));
@@ -73,5 +73,23 @@ describe("Caster moderation staff operations", () => {
     expect(mocks.revalidate.mock.calls.flat()).toEqual([
       "/admin/casters/moderation", `/admin/casters/moderation/${application}`, "/casters", "/", "/casters/fixture-caster",
     ]);
+  });
+
+  it("requires verified staff, current legal acceptance and confirmation for an individual Wardrobe grant", async () => {
+    const form = actionForm();
+    form.set("wardrobe", "grant");
+    mocks.staff.mockRejectedValueOnce(new Error("Denied"));
+    expect(await setCasterWardrobeAccess(previous, form)).toMatchObject({ kind: "error" });
+    mocks.legal.mockRejectedValueOnce(new Error("Required"));
+    expect(await setCasterWardrobeAccess(previous, form)).toMatchObject({ kind: "error" });
+    form.delete("confirm");
+    expect(await setCasterWardrobeAccess(previous, form)).toMatchObject({ kind: "error" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    form.set("confirm", "yes");
+    mocks.rpc.mockResolvedValueOnce({ status: "ok", granted: true });
+    expect(await setCasterWardrobeAccess(previous, form)).toMatchObject({ kind: "ok" });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("ready_wardrobe_set_caster_entitlement", {
+      p_actor: "authorized-staff", p_application_id: application, p_enabled: true,
+    });
   });
 });

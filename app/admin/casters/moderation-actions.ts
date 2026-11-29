@@ -86,3 +86,27 @@ export async function moderateCaster(_previous: CasterAdminResult, form: FormDat
       return unavailable;
   }
 }
+
+export async function setCasterWardrobeAccess(_previous: CasterAdminResult, form: FormData): Promise<CasterAdminResult> {
+  const actor = await currentActor();
+  if (!actor) return denied;
+
+  const applicationId = formValue(form, "application");
+  const decision = formValue(form, "wardrobe");
+  if (!isCasterApplicationId(applicationId) || (decision !== "grant" && decision !== "revoke") ||
+    formValue(form, "confirm") !== "yes") {
+    return { kind: "error", message: "Confirm the Wardrobe decision for the selected caster." };
+  }
+  const result = await casterRpc<{ status: string; granted: boolean }>("ready_wardrobe_set_caster_entitlement", {
+    p_actor: actor,
+    p_application_id: applicationId,
+    p_enabled: decision === "grant",
+  });
+  if (result?.status === "ineligible" || result?.status === "not_found") {
+    return { kind: "error", message: "This account is unavailable for that Wardrobe decision." };
+  }
+  if (result?.status !== "ok") return unavailable;
+
+  revalidatePath(`${CASTER_MODERATION_PATH}/${applicationId}`);
+  return { kind: "ok", message: result.granted ? "Wardrobe access granted." : "Wardrobe access revoked." };
+}

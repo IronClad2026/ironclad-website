@@ -9,9 +9,10 @@ import { DASHBOARD_RESULT_REVIEW_EVENT, type DashboardOverviewEventModel } from 
 
 const actionClassName = "inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-sm bg-orange-300 px-4 py-2.5 text-sm font-bold text-zinc-950 transition-colors hover:bg-orange-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-200";
 
-export default function DashboardOverviewEvent({ event, locale }: {
+export default function DashboardOverviewEvent({ event, locale, deadlineFallback }: {
   event: DashboardOverviewEventModel | null;
   locale: Locale;
+  deadlineFallback: string;
 }) {
   if (!event) return null;
   return (
@@ -33,7 +34,7 @@ export default function DashboardOverviewEvent({ event, locale }: {
         <p className="mt-4 max-w-xl text-sm font-medium leading-6 text-[#f1eee7] sm:text-base">{event.description}</p>
         {event.deadline && <p className="mt-1.5 flex items-start gap-2 text-xs leading-5 text-zinc-300">
           <Clock3 size={13} aria-hidden="true" className="mt-1 shrink-0" />
-          <span>{event.deadlineLabel}{" "}<HydrationSafeLocalDateTime value={event.deadline} fallback="See the current action deadline" locale={locale} options={{ day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }} /></span>
+          <span>{event.deadlineLabel}{" "}<HydrationSafeLocalDateTime value={event.deadline} fallback={deadlineFallback} locale={locale} options={{ day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }} /></span>
         </p>}
         <div className="mt-4">
           {event.action.kind === "review" ? <button type="button" className={actionClassName} onClick={() => {

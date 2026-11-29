@@ -56,7 +56,8 @@ describe("PR B2 analytics privacy and activation contract", () => {
     expect(hook).toContain("useState(false)");
     expect(hook).toContain("if (!choice.enabled || !choice.epoch)");
     expect(hook).toContain("if (!active || inFlight.current.size >= 24) return");
-    expect(session).toContain("if (aliases.length === 0) return null");
+    expect(session).toContain("if (!isReadyEngagementEnabled()) return null");
+    expect(session).toContain("if (!production && aliases.length === 0) return null");
     expect(session).toContain("if (!isReadyReviewUser(user, userId, aliases)) return null");
     expect(route).toContain('request.headers.get("origin") !== new URL(request.url).origin');
     expect(route).toContain('legal.status === "satisfied"');

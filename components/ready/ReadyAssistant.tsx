@@ -180,8 +180,8 @@ function TouchButton({ onActivate, ...props }: TouchButtonProps) {
     onTouchEnd={tapEnd} onTouchCancel={() => { tap.current = null; }} />;
 }
 
-export default function ReadyAssistant({ workspaceScope, signedIn, wardrobePilotEnabled = false }:
-  { workspaceScope: string; signedIn: boolean; wardrobePilotEnabled?: boolean }) {
+export default function ReadyAssistant({ workspaceScope, signedIn, wardrobePilotEnabled = false, engagementEnabled = true }:
+  { workspaceScope: string; signedIn: boolean; wardrobePilotEnabled?: boolean; engagementEnabled?: boolean }) {
   const workspaceKey = `ironclad-ready:workspace:v2:${workspaceScope}`;
   const client = useSyncExternalStore(subscribeClient, resumeOnClient, pauseOnServer);
   const reducedMotion = useSyncExternalStore(subscribeMotion, () => matchMedia(reducedQuery).matches, pauseOnServer);
@@ -198,7 +198,7 @@ export default function ReadyAssistant({ workspaceScope, signedIn, wardrobePilot
   const [savingSuggestion, setSavingSuggestion] = useState(false);
   const suggestionAttempt = useRef<{ submissionId: string; description: string } | null>(null);
   const suggestionForm = useRef<HTMLFormElement>(null);
-  const usage = useReadyUsage(signedIn);
+  const usage = useReadyUsage(signedIn && engagementEnabled);
   const trackRef = useRef(usage.track);
   const [votes, setVotes] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const voteRef = useRef(new Map<string, boolean>());
@@ -1151,11 +1151,11 @@ export default function ReadyAssistant({ workspaceScope, signedIn, wardrobePilot
                 </div>}
               </div>}
               {nodeId === "main" && <div className={styles.readyFooter} inert={displayRevealing}>
-                <TouchButton className={styles.textAction} onActivate={reportMissingTopic} type="button">Topic missing</TouchButton>
+                {engagementEnabled && <TouchButton className={styles.textAction} onActivate={reportMissingTopic} type="button">Topic missing</TouchButton>}
                 {usage.loaded && <details className={styles.analyticsChoice}>
                   <summary>Ready analytics</summary>
                   <div className={styles.analyticsNotice}>
-                    <p>Optional for Staging reviewers. Ready usage analytics counts selected topics and link clicks and includes answer feedback. It excludes morale choices and private match details. Written topic suggestions are saved separately when you select Send suggestion. Ready works the same with analytics off.</p>
+                    <p>Optional for authorised Ready reviewers. Ready usage analytics counts selected topics and link clicks and includes answer feedback. It excludes morale choices and private match details. Written topic suggestions are saved separately when you select Send suggestion. Ready works the same with analytics off.</p>
                     <label><input checked={usage.enabled} disabled={usage.saving || usage.withdrawalPending} onChange={(event) => {
                       void usage.setEnabled(event.currentTarget.checked);
                     }} type="checkbox" /> Allow Ready usage analytics</label>
@@ -1170,7 +1170,7 @@ export default function ReadyAssistant({ workspaceScope, signedIn, wardrobePilot
                   if (view.parent) changeView(view.parent);
                 }} type="button">Back</TouchButton>
                 <TouchButton className={styles.textAction} onActivate={() => changeView(mainMenu)} type="button">Main menu</TouchButton>
-                {nodeId === "submenu" && <TouchButton className={styles.textAction} onActivate={reportMissingTopic} type="button">Topic missing</TouchButton>}
+                {engagementEnabled && nodeId === "submenu" && <TouchButton className={styles.textAction} onActivate={reportMissingTopic} type="button">Topic missing</TouchButton>}
               </div>}
               {hasSuggestionForm && <div className={styles.readyFooter} aria-label="Ready menu navigation" role="group">
                 <TouchButton className={styles.textAction} onActivate={() => changeView(mainMenu)} type="button">Main menu</TouchButton>

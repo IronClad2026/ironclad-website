@@ -26,7 +26,7 @@ import { loadDictionary } from "@/lib/i18n/loaders";
 import { getRequestLocale } from "@/lib/i18n/request";
 import { getLegalDocument } from "@/lib/legal-corpus-publication";
 import { isPublicProfileNoticeInstalled, NOTICE_LAYOUT_HEADER } from "@/lib/public-gaming-profile-notice";
-import { isReadyStagingEnabled } from "@/lib/ready/review-access";
+import { isReadyEnabled, isReadyEngagementEnabled } from "@/lib/ready/review-access";
 import { isReadyWardrobePilotEnabled } from "@/lib/wardrobe/environment";
 
 const icons: Metadata["icons"] = {
@@ -136,7 +136,7 @@ export default async function RootLayout({
               <SmoothScrollProvider>
                 <GlobalSmoke />
                 <Navbar
-                  ready={isReadyStagingEnabled() ? <ReadyHeader wardrobePilotEnabled={isReadyWardrobePilotEnabled()} /> : undefined}
+                  ready={isReadyEnabled() ? <ReadyHeader wardrobePilotEnabled={isReadyWardrobePilotEnabled()} engagementEnabled={isReadyEngagementEnabled()} /> : undefined}
                   casters={casterNavigation}
                 />
 

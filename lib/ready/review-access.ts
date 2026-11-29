@@ -14,6 +14,26 @@ export function isReadyStagingEnabled(environment: ReadyEnvironment = process.en
     environment.CLERK_SECRET_KEY?.startsWith("sk_test_") === true;
 }
 
+export function isReadyProductionEnabled(environment: ReadyEnvironment = process.env): boolean {
+  return environment.READY_PROGRAM_ENABLED === "true" && isVerifiedIronCladProduction(environment) &&
+    environment.PATCH2_PUBLIC_PROFILE_NOTICE_ENABLED === "true";
+}
+
+export function isReadyEnabled(environment: ReadyEnvironment = process.env): boolean {
+  return isReadyStagingEnabled(environment) || isReadyProductionEnabled(environment);
+}
+
+export function isReadyEngagementEnabled(environment: ReadyEnvironment = process.env): boolean {
+  return environment.READY_ENGAGEMENT_ENABLED === "true" &&
+    (isReadyStagingEnabled(environment) || isReadyProductionEnabled(environment));
+}
+
+export function assertReadyBuildEnvironment(environment: ReadyEnvironment = process.env): void {
+  if (environment.READY_PROGRAM_ENABLED === "true" && !isReadyEnabled(environment)) {
+    throw new Error("Ready opt-in requires verified canonical Staging or verified IronClad Production.");
+  }
+}
+
 export function readyReviewAliases(environment: ReadyEnvironment): readonly string[] {
   if (!isReadyStagingEnabled(environment)) return [];
   return (environment.READY_STAGING_REVIEW_ALIASES ?? "")
@@ -28,3 +48,4 @@ export function isReadyReviewUser(user: FixtureUser, expectedUserId: string, ali
     typeof metadata.ironclad_fixture_alias === "string" &&
     aliases.includes(metadata.ironclad_fixture_alias);
 }
+import { isVerifiedIronCladProduction } from "../ironclad-release-environment";

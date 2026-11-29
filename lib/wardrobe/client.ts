@@ -1,7 +1,7 @@
 import { parseWardrobeOutfit, type WardrobeSelection, type WardrobeState } from "./catalogue";
 
 export const wardrobeEndpoint = "/api/ready/wardrobe";
-type AvailableOutfit = WardrobeState & { access: "admin" | "subscriber"; sessionId: string };
+type AvailableOutfit = WardrobeState & { access: "admin" | "caster"; sessionId: string };
 type OutfitListener = (state: AvailableOutfit | null) => void;
 
 const listeners = new Map<string, Set<OutfitListener>>();
@@ -27,7 +27,7 @@ export function invalidateWardrobe(sessionId: string) {
 
 function ownedOutfit(value: unknown, sessionId: string): AvailableOutfit | null {
   const state = value as Partial<WardrobeState> | null;
-  if (state?.sessionId !== sessionId || (state.access !== "admin" && state.access !== "subscriber")) return null;
+  if (state?.sessionId !== sessionId || (state.access !== "admin" && state.access !== "caster")) return null;
   const outfit = parseWardrobeOutfit(state.itemIds, state.dynamiteRestore);
   return outfit && { ...outfit, access: state.access, sessionId };
 }

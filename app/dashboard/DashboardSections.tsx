@@ -3,17 +3,16 @@
 import { ArrowUpRight, Gamepad2, LayoutGrid, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import DashboardReadyWardrobe from "@/components/dashboard/DashboardReadyWardrobe";
-import { readyWardrobeHref, readyWardrobeOpenEvent } from "@/lib/wardrobe/catalogue";
 import styles from "./Dashboard.module.css";
 
 type Section = "overview" | "wardrobe" | "hub";
 
 const sectionLinks = [
-  { id: "overview", label: "Overview", icon: LayoutGrid, href: "/dashboard" },
-  { id: "wardrobe", label: "Ready Wardrobe", icon: Gamepad2, href: readyWardrobeHref },
-  { id: "hub", label: "Player hub", icon: UserRound, href: "/dashboard?section=player-hub" },
+  { id: "overview", icon: LayoutGrid, href: "/dashboard" },
+  { id: "wardrobe", icon: Gamepad2, href: "/dashboard?wardrobe=open#ready-wardrobe" },
+  { id: "hub", icon: UserRound, href: "/dashboard?section=player-hub" },
 ] as const;
 
 const hubAnchors = new Set([
@@ -38,7 +37,7 @@ function revealTarget(hash: string) {
     return;
   }
   if (!target || !target.closest("[data-dashboard-command-centre]")) return;
-  for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+  for (let parent: HTMLElement | null = target; parent; parent = parent.parentElement) {
     if (parent instanceof HTMLDetailsElement) parent.open = true;
   }
   target.scrollIntoView?.({ block: "start" });
@@ -50,15 +49,24 @@ export default function DashboardSections({
   hub,
   profileHref,
   wardrobeEnabled,
+  copy,
 }: {
   introduction: ReactNode;
   overview: ReactNode;
   hub: ReactNode;
   profileHref: string | null;
   wardrobeEnabled: boolean;
+  copy: Record<Section, string> & {
+    navigation: string;
+    dashboard: string;
+    publicProfile: string;
+    closeWardrobe: string;
+    fullWardrobe: string;
+  };
 }) {
   const params = useSearchParams();
   const [hash, setHash] = useState("");
+  const overviewLink = useRef<HTMLAnchorElement>(null);
   const section = sectionFor(params, hash, wardrobeEnabled);
 
   function selectSection(next: Section, behavior: "push" | "replace" = "push") {
@@ -91,21 +99,6 @@ export default function DashboardSections({
   }, [params]);
 
   useEffect(() => {
-    if (!wardrobeEnabled) return;
-    function openInvitation() {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("section");
-      url.searchParams.set("wardrobe", "open");
-      url.hash = "ready-wardrobe";
-      if (url.href !== window.location.href) window.history.pushState(null, "", url);
-      setHash(url.hash);
-      window.requestAnimationFrame(() => document.getElementById("ready-wardrobe")?.focus({ preventScroll: true }));
-    }
-    window.addEventListener(readyWardrobeOpenEvent, openInvitation);
-    return () => window.removeEventListener(readyWardrobeOpenEvent, openInvitation);
-  }, [wardrobeEnabled]);
-
-  useEffect(() => {
     if (!hash || hash === "#ready-wardrobe") return;
     const frame = window.requestAnimationFrame(() => revealTarget(hash));
     return () => window.cancelAnimationFrame(frame);
@@ -113,12 +106,13 @@ export default function DashboardSections({
 
   return (
     <div className={styles.shell}>
-      <nav aria-label="Dashboard sections" className={styles.rail}>
-        <p className={styles.railLabel}>Player Dashboard</p>
+      <nav aria-label={copy.navigation} className={styles.rail}>
+        <p className={styles.railLabel}>{copy.dashboard}</p>
         <div className={styles.navigation}>
-          {sectionLinks.filter(({ id }) => wardrobeEnabled || id !== "wardrobe").map(({ id, label, icon: Icon, href }) => (
+          {sectionLinks.filter(({ id }) => wardrobeEnabled || id !== "wardrobe").map(({ id, icon: Icon, href }) => (
             <Link
               key={id}
+              ref={id === "overview" ? overviewLink : undefined}
               href={href}
               prefetch={false}
               aria-current={section === id ? "page" : undefined}
@@ -128,13 +122,13 @@ export default function DashboardSections({
               }}
             >
               <Icon aria-hidden size={16} />
-              <span>{label}</span>
+              <span>{copy[id]}</span>
             </Link>
           ))}
         </div>
         {profileHref && (
           <Link href={profileHref} prefetch={false} className={styles.publicProfile}>
-            View player profile <ArrowUpRight aria-hidden size={15} />
+            {copy.publicProfile} <ArrowUpRight aria-hidden size={15} />
           </Link>
         )}
       </nav>
@@ -146,9 +140,13 @@ export default function DashboardSections({
           <div hidden={section === "hub"}>
             <DashboardReadyWardrobe
               mode={section === "wardrobe" ? "wardrobe" : "overview"}
+              labels={{ title: copy.wardrobe, close: copy.closeWardrobe, full: copy.fullWardrobe }}
               active={section !== "hub"}
               onOpen={() => selectSection("wardrobe")}
-              onClose={() => selectSection("overview", "replace")}
+              onClose={() => {
+                selectSection("overview", "replace");
+                window.requestAnimationFrame(() => overviewLink.current?.focus({ preventScroll: true }));
+              }}
             />
           </div>
         )}

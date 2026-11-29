@@ -21,12 +21,13 @@ type EventRow = {
 export async function loadDashboardOverviewEvents(): Promise<{ events: DashboardOverviewTournament[]; error: boolean }> {
   try {
     const client = createNoStoreSupabaseClient();
+    const signal = AbortSignal.timeout(4000);
     const [result, notHeld] = await Promise.all([
       client.from("tournaments")
         .select("id,slug,title,banner_image_url,status,registration_enabled,registration_open_at,registration_close_at,start_date,tournament_brackets(id,launched_at)")
         .in("status", ["upcoming", "registration_open", "in_progress"])
-        .order("start_date", { ascending: false }).limit(80),
-      client.rpc("get_tournament_division_not_held_states"),
+        .order("start_date", { ascending: false }).limit(80).abortSignal(signal),
+      client.rpc("get_tournament_division_not_held_states").abortSignal(signal),
     ]);
     if (result.error || !Array.isArray(result.data) || notHeld.error || !Array.isArray(notHeld.data)) {
       throw new Error("Public event overview unavailable");

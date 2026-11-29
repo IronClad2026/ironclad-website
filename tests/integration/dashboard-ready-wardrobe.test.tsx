@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DashboardIdentity from "@/components/dashboard/DashboardIdentity";
 import DashboardSections from "@/app/dashboard/DashboardSections";
 import type { PlayerProfile } from "@/lib/player-profile";
-import { readyWardrobeOpenEvent } from "@/lib/wardrobe/catalogue";
+
+vi.mock("@/components/i18n/LocaleProvider", () => ({ useTranslations: () => (key: string) => key }));
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -42,10 +43,17 @@ const profile: PlayerProfile = {
   updated_at: "",
 };
 
+const copy = {
+  overview: "Overview", wardrobe: "Ready Wardrobe", hub: "Player hub", navigation: "Dashboard navigation",
+  dashboard: "Player dashboard", publicProfile: "Public profile", closeWardrobe: "Close wardrobe",
+  fullWardrobe: "Open full Wardrobe",
+};
+
 function dashboard(wardrobeEnabled: boolean, identity: PlayerProfile | null = profile, error = false) {
   return (
     <DashboardSections
       wardrobeEnabled={wardrobeEnabled}
+      copy={copy}
       profileHref={null}
       introduction={<DashboardIdentity profile={identity} error={error} locale="en" t={(key) => key} />}
       overview={<p>Competition and updates</p>}
@@ -106,13 +114,13 @@ describe("the dashboard wardrobe", () => {
     expect(scrollTo).toHaveBeenCalled();
   });
 
-  it.each([false, true])("opens one workspace from an invitation without a profile (load error: %s)", async (error) => {
+  it.each([false, true])("opens one wardrobe workspace without a profile (load error: %s)", async (error) => {
     const view = render(dashboard(true, null, error));
     const region = screen.getByRole("region", { name: "Ready Wardrobe" });
     expect(region).not.toHaveAttribute("data-wardrobe-expanded");
     if (!error) expect(screen.getByRole("link", { name: "dashboard.profile.complete" })).toHaveAttribute("href", "/profile");
 
-    act(() => window.dispatchEvent(new Event(readyWardrobeOpenEvent)));
+    fireEvent.click(await screen.findByRole("button", { name: "Browse items" }));
     view.rerender(dashboard(true, null, error));
     expect(await screen.findAllByText("Shared wardrobe workspace")).toHaveLength(1);
     expect(region).toHaveAttribute("data-wardrobe-expanded", "true");
@@ -120,18 +128,19 @@ describe("the dashboard wardrobe", () => {
     expect(window.location.hash).toBe("#ready-wardrobe");
   });
 
-  it("opens from the direct URL and refocuses the region when invited again on the same route", async () => {
+  it("opens from the direct URL, exposes the full wardrobe and restores overview focus when closed", async () => {
     window.history.replaceState(null, "", "/dashboard?view=matches&wardrobe=open#ready-wardrobe");
-    render(dashboard(true));
+    const view = render(dashboard(true));
     const region = screen.getByRole("region", { name: "Ready Wardrobe" });
     const button = screen.getByRole("button", { name: "Close wardrobe" });
     await screen.findByText("Shared wardrobe workspace");
     await waitFor(() => expect(region).toHaveFocus());
-    button.focus();
-
-    act(() => window.dispatchEvent(new Event(readyWardrobeOpenEvent)));
-    await waitFor(() => expect(region).toHaveFocus());
     expect(window.location.search).toBe("?view=matches&wardrobe=open");
+    expect(screen.getByRole("link", { name: "Open full Wardrobe" })).toHaveAttribute("href", "/profile/ready");
+    fireEvent.click(button);
+    view.rerender(dashboard(true));
+    await waitFor(() => expect(screen.getByRole("link", { name: "Overview" })).toHaveFocus());
+    expect(window.location.search).toBe("?view=matches");
   });
 
   it("reveals a dashboard deep link inside a collapsed Player hub detail", async () => {
@@ -142,6 +151,7 @@ describe("the dashboard wardrobe", () => {
       hub={<details><summary>Community polls</summary><p id="community-polls">Poll actions</p></details>}
       profileHref={null}
       wardrobeEnabled={false}
+      copy={copy}
     /></main>);
     expect(await screen.findByRole("link", { name: "Player hub", current: "page" })).toBeVisible();
     await waitFor(() => expect(document.getElementById("community-polls")?.closest("details")).toHaveAttribute("open"));
