@@ -170,7 +170,8 @@ test("accepted invitation retains continuation without creating a registration",
 
 test("failed notification update remains visible in collapsed preview", async ({ page }) => {
   const errors = await openDashboard(page);
-  const notificationHeader = page.getByRole("button", { name: /^Updates \d+ total/ });
+  const notificationHeader = page.getByRole("complementary", { name: "Updates" })
+    .getByRole("button", { name: "Open inbox 1 total · 1 unread", exact: true });
   await expect(notificationHeader).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: /Your registration was approved/ }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Your notifications could not be updated." })).toBeVisible();
