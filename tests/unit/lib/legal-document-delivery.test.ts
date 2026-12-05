@@ -7,11 +7,17 @@ import { resolveLegalDocumentDownloadUrl } from "@/lib/legal-document-delivery";
 import type { RegistrationDocumentKind } from "@/lib/legal-document-types";
 
 describe("verified legal PDF delivery", () => {
-  it("binds all thirteen bundled PDFs, including Privacy 1.3 and its dated successor, to exact bytes", () => {
+  it("binds governing PDF delivery and the preserved advance PDF to exact bytes", () => {
     expect(manifest.documents).toHaveLength(13);
     expect(new Set(manifest.documents.map((document) => `${document.kind}:${document.version}`)).size).toBe(13);
-    expect(manifest.documents.map((document) => document.publicPath.split("/").at(-1)).sort()).toEqual(
-      readdirSync("public/documents-rules-ppa").filter((name) => name.endsWith(".pdf")).sort()
+    const archivedAdvancePdf = "ironclad-privacy-policy-v1.4.pdf";
+    const governingPdfs = manifest.documents.map((document) => document.publicPath.split("/").at(-1));
+    expect([...governingPdfs, archivedAdvancePdf].sort()).toEqual(
+      readdirSync("public/documents-rules-ppa").filter((name) => name.endsWith(".pdf")).sort(),
+    );
+    const archivedBytes = readFileSync(resolve("public/documents-rules-ppa", archivedAdvancePdf));
+    expect(createHash("sha256").update(archivedBytes).digest("hex")).toBe(
+      "ea954d5cc1d488524fd1cb67d3a7e691d1f50273e60d6412be4eb5956fc5e5f2",
     );
     for (const document of manifest.documents) {
       const bytes = readFileSync(resolve("public", `.${document.publicPath}`));

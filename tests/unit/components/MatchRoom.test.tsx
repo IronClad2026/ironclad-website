@@ -48,10 +48,14 @@ const deferred = <T,>() => {
 };
 function enableRealtime() {
   let broadcast!: (input: { payload: unknown }) => void;
+  const subscribed = deferred<void>();
   const channel = {
     teardown: vi.fn(),
     on: vi.fn().mockImplementation((_type, _filter, listener) => { broadcast = listener; return channel; }),
-    subscribe: vi.fn().mockReturnThis(),
+    subscribe: vi.fn().mockImplementation(() => {
+      subscribed.resolve();
+      return channel;
+    }),
   };
   const client = {
     realtime: { setAuth: vi.fn().mockResolvedValue(undefined), disconnect: vi.fn().mockResolvedValue(undefined) },
@@ -59,7 +63,10 @@ function enableRealtime() {
   };
   authState.getToken.mockResolvedValue("test-only-token");
   realtimeMock.createClient.mockReturnValue(client);
-  return { client, emit: () => broadcast({ payload: { roomId: id(100), communicationGeneration: 1 } }) };
+  return {
+    subscribed: subscribed.promise,
+    emit: () => broadcast({ payload: { roomId: id(100), communicationGeneration: 1 } }),
+  };
 }
 const renderRoom = (props: Partial<React.ComponentProps<typeof MatchRoom>> = {}) =>
   render(<MatchRoom matchId={id(300)} participants={participants} {...props} />);
@@ -128,6 +135,7 @@ describe("Match Room", () => {
     vi.useFakeTimers();
     const transport = enableRealtime();
     renderRoom(); await act(async () => {});
+    await transport.subscribed;
     const waiting = deferred<Awaited<ReturnType<typeof actions.getMatchRoomHistory>>>();
     vi.mocked(actions.getMatchRoomHistory).mockReturnValueOnce(waiting.promise)
       .mockResolvedValue(ok(page({ room: room({ lastSequence: 3 }), messages: [message(2), message(3)], nextAfterSequence: 3 })));
@@ -147,6 +155,7 @@ describe("Match Room", () => {
     vi.useFakeTimers();
     const transport = enableRealtime();
     renderRoom(); await act(async () => {});
+    await transport.subscribed;
     const log = screen.getByRole("log");
     Object.defineProperties(log, {
       scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 },
