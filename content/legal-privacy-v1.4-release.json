@@ -1,9 +1,9 @@
 {
   "preparationStatus": "Local files only, awaiting authorised publication",
   "approvedSourceCommit": "2d3eac395037be98265fbdc892467f1004f94136",
-  "effectiveDate": "2026-12-02",
-  "effectiveDateTime": "2026-12-02T10:00:00+11:00",
-  "effectiveAtUtc": "2026-12-01T23:00:00.000Z",
+  "effectiveDate": "2026-12-07",
+  "effectiveDateTime": "2026-12-07T10:00:00+11:00",
+  "effectiveAtUtc": "2026-12-06T23:00:00.000Z",
   "timeZone": "Australia/Sydney",
   "approvedReview": {
     "version": "1.4",
@@ -17,20 +17,20 @@
   "finalPrivacy": {
     "kind": "privacy",
     "version": "1.4",
-    "effectiveDate": "2026-12-02",
-    "filename": "ironclad-privacy-policy-v1.4.pdf",
-    "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.4.pdf",
-    "sha256": "ea954d5cc1d488524fd1cb67d3a7e691d1f50273e60d6412be4eb5956fc5e5f2"
+    "effectiveDate": "2026-12-07",
+    "filename": "ironclad-privacy-policy-december-seven-v1.4.pdf",
+    "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-december-seven-v1.4.pdf",
+    "sha256": "88384e7c2bc303138176509f19679b24c4802e85bdd5cf67347c8e8c1e0b1ac5"
   },
   "finalNotice": {
     "filename": "caster-programme-notice.md",
-    "sha256": "ef56b10ecfb3c0c1d13cf976f221f8e17024720fca1bceac3f0c6a74aa34ec1e",
+    "sha256": "f83539ac445d8a3f03a79bbcf3dfab8ca1e756f7130f6cf5191e4faa6b146dd3",
     "encoding": "utf8-lf",
-    "publicPath": "/documents-rules-ppa/ironclad-caster-programme-notice-v1.4.html",
-    "publicHtmlSha256": "707861d21e001a7718043287740fcbac917492156b1c2326cef770a345ba0087"
+    "publicPath": "/documents-rules-ppa/ironclad-caster-programme-notice-december-seven-v1.4.html",
+    "publicHtmlSha256": "c0eb33027496fa3edc072ffb468bf8d5e34adfed1c9b9f9af6b4fc59fa9ab24c"
   },
-  "legalCorpusSha256": "f3d830447e528586fae7707bd53a9c64ea86900eb2819fb5618140b9de857594",
-  "runtimeManifestSha256": "fabde7567ecf1d9a0e90aaef0f07a247c9cd63d8c9c58d57ec2349ad52cb7a3c",
+  "legalCorpusSha256": "41882a82bf4dcaec60bcf03f2295946ca895815cfbd2c5ad78bf10ef771b1e7b",
+  "runtimeManifestSha256": "6385e980abde85cef41d0749a07106bbdd49ed50f18e2e17d1b7fe3b892a7451",
   "immutablePredecessorArtifacts": [
     {
       "kind": "rulebook",

@@ -1,6 +1,6 @@
 # IronClad Caster Programme notice
 
-**Effective from 2 December 2026 at 10:00 AEDT (Australia/Sydney). Paired with Privacy Policy 1.4.**
+**Effective from 7 December 2026 at 10:00 AEDT (Australia/Sydney). Paired with Privacy Policy 1.4.**
 
 IronClad uses the information you provide to review your Caster Programme application, contact you through the platform, manage programme membership and support tournament video publication. Authorised staff can review your submitted information, images and links. Your verified account email and review conversations are private. Discord is optional and helps staff recognise or contact you during review. We use your country during review and show it on a public caster profile only if you choose to display it. A caster invitation or application does not require Steam, verified ELO or a competitive player profile.
 

@@ -103,7 +103,7 @@ describe("Ready answers with approved sources", () => {
         version: document.version, url: document.publicPath, status: "published-current",
       });
     }
-    expect(answerKnowledgeTopic("privacy").sources?.[0].url).toBe("/documents-rules-ppa/ironclad-privacy-policy-v1.4.pdf");
+    expect(answerKnowledgeTopic("privacy").sources?.[0].url).toBe("/documents-rules-ppa/ironclad-privacy-policy-december-seven-v1.4.pdf");
   });
 
   it.each([

@@ -130,8 +130,8 @@ describe("versioned legal publication contract", () => {
       schemaVersion: 1,
       status: "Final",
     });
-    expect(corpus.effectiveDate).toBe("2026-12-02");
-    expect(corpus.effectiveDateDisplay).toBe("2 December 2026");
+    expect(corpus.effectiveDate).toBe("2026-12-07");
+    expect(corpus.effectiveDateDisplay).toBe("7 December 2026");
     expect(manifest.documents).toHaveLength(1);
     expect(manifest.documents[0].kind).toBe("privacy");
     expect(manifest.documents[0].effectiveDate).toBe(manifest.effectiveDate);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "effectiveDate": "2026-12-02",
-  "effectiveDateDisplay": "2 December 2026",
+  "effectiveDate": "2026-12-07",
+  "effectiveDateDisplay": "7 December 2026",
   "activationDatePolicy": "Every unchanged document retains its existing Effective date, bytes and authority. Privacy 1.4 uses its separately approved Australia/Sydney publication date.",
   "documents": [
     {
@@ -3266,9 +3266,9 @@
       "subtitle": "IronClad Tournaments Privacy Notice",
       "version": "1.4",
       "status": "Effective",
-      "effectiveDate": "2026-12-02",
-      "filename": "ironclad-privacy-policy-v1.4.pdf",
-      "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-v1.4.pdf",
+      "effectiveDate": "2026-12-07",
+      "filename": "ironclad-privacy-policy-december-seven-v1.4.pdf",
+      "publicPath": "/documents-rules-ppa/ironclad-privacy-policy-december-seven-v1.4.pdf",
       "operatorStatement": "Marco Stucchi, based in New South Wales, Australia, and Simone Vitiello, based in Italy, are the responsible operators of the Service.",
       "introBlocks": [
         {
