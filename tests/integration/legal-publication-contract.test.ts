@@ -140,7 +140,9 @@ describe("versioned legal publication contract", () => {
 
     for (const document of [...manifest.predecessorDocuments, ...manifest.documents]) {
       expect(document.version).toMatch(/^\d+\.\d+$/);
-      const title = document.kind === "terms" ? "terms-of-service" : "privacy-policy";
+      const title = document.kind === "terms"
+        ? "terms-of-service"
+        : document.version === "1.4" ? "privacy-policy-december-seven" : "privacy-policy";
       expect(document.filename).toBe("ironclad-" + title + "-v" + document.version + ".pdf");
       expect(document.publicPath).toBe("/documents-rules-ppa/" + document.filename);
       expect(document.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -232,6 +234,8 @@ describe("versioned legal publication contract", () => {
         "aa0f7af02b69194172dd6333e1d8b7271152aad0bfdab7a935686071c784bfd6",
       ],
     ]);
+    // The earlier advance package was publicly available without becoming effective.
+    expectedArtifacts.set("ironclad-privacy-policy-v1.4.pdf", "ea954d5cc1d488524fd1cb67d3a7e691d1f50273e60d6412be4eb5956fc5e5f2");
     for (const document of [...manifest.predecessorDocuments, ...manifest.documents]) {
       const historicalHash = expectedArtifacts.get(document.filename);
       if (historicalHash !== undefined) {

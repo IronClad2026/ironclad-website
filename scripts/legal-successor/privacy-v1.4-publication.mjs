@@ -33,6 +33,11 @@ export const PRIVACY_V14_PREDECESSORS = Object.freeze([
 export const PRIVACY_V14_SUCCESSOR = identity(
   "privacy", "1.4", "ironclad-privacy-policy-december-seven-v1.4.pdf", "88384e7c2bc303138176509f19679b24c4802e85bdd5cf67347c8e8c1e0b1ac5",
 );
+// These advance files were publicly reachable, but Privacy 1.4 did not become effective.
+const supersededAdvanceFiles = [
+  ["ironclad-privacy-policy-v1.4.pdf", "ea954d5cc1d488524fd1cb67d3a7e691d1f50273e60d6412be4eb5956fc5e5f2"],
+  ["ironclad-caster-programme-notice-v1.4.html", "707861d21e001a7718043287740fcbac917492156b1c2326cef770a345ba0087"],
+];
 const predecessor = PRIVACY_V14_PREDECESSORS.find(({ kind }) => kind === "privacy");
 const notice = PRIVACY_V14_NOTICE;
 const sameIdentity = (expected, actual) => Boolean(actual) &&
@@ -106,6 +111,11 @@ export function validatePrivacyV14Candidate({ projectRef, candidateSha }) {
   }
   if (hash(read("public" + notice.publicPath)) !== notice.sha256) {
     throw new Error("The committed programme notice differs.");
+  }
+  for (const [filename, sha256] of supersededAdvanceFiles) {
+    if (hash(read("public" + pdfPath(filename))) !== sha256) {
+      throw new Error("Previously published advance document bytes differ.");
+    }
   }
 }
 
