@@ -13,14 +13,14 @@ const pdfPath = (filename) => "/documents-rules-ppa/" + filename;
 const literal = (value) => "'" + value.replaceAll("'", "''") + "'";
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const exactCommit = /^[a-f0-9]{40}$/;
-const date = "2026-12-07";
-const corpusSha256 = "41882a82bf4dcaec60bcf03f2295946ca895815cfbd2c5ad78bf10ef771b1e7b";
-const runtimeSha256 = "6385e980abde85cef41d0749a07106bbdd49ed50f18e2e17d1b7fe3b892a7451";
-const noticeSourceSha256 = "f83539ac445d8a3f03a79bbcf3dfab8ca1e756f7130f6cf5191e4faa6b146dd3";
-export const PRIVACY_V14_EFFECTIVE_AT = "2026-12-06T23:00:00.000Z";
+const date = "2026-12-10";
+const corpusSha256 = "ef2962b828db15657fdd0aad23198a5283a97e113a6278a1edeaac4b46a1a850";
+const runtimeSha256 = "b5e5c5440045d66d68fa883c34a3ad4c3e970cf3530b0392b0ec403a63d2bd47";
+const noticeSourceSha256 = "3a2f801a6c59a86021f426071a70e6284df1069762579b782faf87dde68a35d1";
+export const PRIVACY_V14_EFFECTIVE_AT = "2026-12-10T03:30:00.000Z";
 export const PRIVACY_V14_NOTICE = Object.freeze({
-  publicPath: pdfPath("ironclad-caster-programme-notice-december-seven-v1.4.html"),
-  sha256: "c0eb33027496fa3edc072ffb468bf8d5e34adfed1c9b9f9af6b4fc59fa9ab24c",
+  publicPath: pdfPath("ironclad-caster-programme-notice-december-ten-v1.4.html"),
+  sha256: "40e2bf9fc3937732ff4c25b27e535fb4d39e47738aa01d3d0e75e2b74defb651",
 });
 const identity = (kind, version, filename, sha256) =>
   Object.freeze({ kind, version, publicPath: pdfPath(filename), sha256 });
@@ -31,10 +31,12 @@ export const PRIVACY_V14_PREDECESSORS = Object.freeze([
   identity("privacy", "1.3", "ironclad-privacy-policy-v1.3.pdf", "6e0d930983e2f7fb82b0e6fa17da52b8255a0102d23bd7532874db2aa28de00a"),
 ]);
 export const PRIVACY_V14_SUCCESSOR = identity(
-  "privacy", "1.4", "ironclad-privacy-policy-december-seven-v1.4.pdf", "88384e7c2bc303138176509f19679b24c4802e85bdd5cf67347c8e8c1e0b1ac5",
+  "privacy", "1.4", "ironclad-privacy-policy-december-ten-v1.4.pdf", "ef2a5637eb58375c64e5aa296a381fe0573ca6f697699e42f1269823a34a721c",
 );
 // These advance files were publicly reachable, but Privacy 1.4 did not become effective.
 const supersededAdvanceFiles = [
+  ["ironclad-privacy-policy-december-seven-v1.4.pdf", "88384e7c2bc303138176509f19679b24c4802e85bdd5cf67347c8e8c1e0b1ac5"],
+  ["ironclad-caster-programme-notice-december-seven-v1.4.html", "c0eb33027496fa3edc072ffb468bf8d5e34adfed1c9b9f9af6b4fc59fa9ab24c"],
   ["ironclad-privacy-policy-v1.4.pdf", "ea954d5cc1d488524fd1cb67d3a7e691d1f50273e60d6412be4eb5956fc5e5f2"],
   ["ironclad-caster-programme-notice-v1.4.html", "707861d21e001a7718043287740fcbac917492156b1c2326cef770a345ba0087"],
 ];
@@ -107,7 +109,7 @@ export function validatePrivacyV14Candidate({ projectRef, candidateSha }) {
     if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-" || hash(bytes) !== document.sha256) {
       throw new Error("A committed immutable legal PDF differs.");
     }
-    if (document === PRIVACY_V14_SUCCESSOR) assertPdfEffectiveDate(bytes, "7 December 2026", "privacy");
+    if (document === PRIVACY_V14_SUCCESSOR) assertPdfEffectiveDate(bytes, "10 December 2026", "privacy");
   }
   if (hash(read("public" + notice.publicPath)) !== notice.sha256) {
     throw new Error("The committed programme notice differs.");

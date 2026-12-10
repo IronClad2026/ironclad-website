@@ -36,7 +36,7 @@ describe("effective public Privacy Policy", () => {
   });
 
   it.each([
-    {effectiveDate:"2026-12-06T22:00:00.000Z"}, {sha256:"0".repeat(64)}, {url:"https://example.com/other.pdf"},
+    {effectiveDate:"2026-12-10T02:30:00.000Z"}, {sha256:"0".repeat(64)}, {url:"https://example.com/other.pdf"},
   ])("does not treat a mismatched successor as effective (%j)", async mismatch => {
     loadRegistry.mockResolvedValue({privacy: {...exactSuccessor, ...mismatch}});
     await expect(loadPublishedPrivacyDocument()).resolves.toMatchObject({version:"1.3", status:"Current version unavailable"});

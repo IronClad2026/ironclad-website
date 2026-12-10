@@ -26,7 +26,7 @@ const local = (name, args) => execFileSync(binary(name), args, {
 const candidateSha = "a".repeat(40);
 const projectRef = PRODUCTION_PROJECT_REF;
 const result = (document) => ({ finalUrl: PRODUCTION_ORIGIN + document.publicPath, sha256: document.sha256, httpStatus: 200 });
-const published = "2026-12-06T22:55:00.000Z";
+const published = "2026-12-10T03:25:00.000Z";
 const availability = {
   projectRef, servedCommit: candidateSha, observedAtUtc: published,
   predecessor: result(PRIVACY_V14_PREDECESSORS.find(({ kind }) => kind === "privacy")),
@@ -79,7 +79,7 @@ try {
   assert.throws(() => buildPrivacyV14Sql({ ...options, apply: true }), /Explicit Production/);
   assert.throws(() => buildPrivacyV14Sql({ ...options, projectRef: "zzbnneprhjicmajpjkdg" }), /Exact Production/);
   for (const mismatch of [
-    { observedAtUtc: "2026-12-06T23:00:00.001Z" }, { servedCommit: "b".repeat(40) },
+    { observedAtUtc: "2026-12-10T03:30:00.001Z" }, { servedCommit: "b".repeat(40) },
     { predecessor: { ...availability.predecessor, sha256: "b".repeat(64) } },
     { successor: { ...availability.successor, httpStatus: 302 } },
     { programmeNotice: { ...availability.programmeNotice, finalUrl: "https://example.invalid" } },
@@ -132,7 +132,7 @@ try {
   await rejected(ready(dryRun), /Missing exact Production/);
   await rejected(session(availability, "zzbnneprhjicmajpjkdg") + ready(dryRun), /Missing exact Production/);
   await rejected(session(availability, projectRef, "b".repeat(40)) + ready(dryRun), /Missing exact Production/);
-  await rejected(session() + at(apply, "2026-12-06T22:59:59.999Z"), /Privacy 1.4 is early/);
+  await rejected(session() + at(apply, "2026-12-10T03:29:59.999Z"), /Privacy 1.4 is early/);
   await client.run(session() + ready(dryRun));
   assert.equal(await client.run(snapshot), before);
   pass("missing and mismatched attestations, early activation and default rollback leave the database unchanged");
@@ -175,7 +175,7 @@ try {
 
   await client.run(session() + ready(apply));
   assert.equal(await client.run(snapshot), after);
-  const changed = { ...availability, observedAtUtc: "2026-12-06T22:56:00.000Z" };
+  const changed = { ...availability, observedAtUtc: "2026-12-10T03:26:00.000Z" };
   await rejected(session(changed) + ready(buildPrivacyV14Sql({ ...options, availability: changed })), /existing Privacy 1.4 row differs/);
   assert.equal(await client.run(snapshot), after);
   await client.run("update public.legal_documents set status='superseded' where document_kind='terms' and version='1.1';");

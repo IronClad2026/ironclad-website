@@ -130,8 +130,8 @@ describe("versioned legal publication contract", () => {
       schemaVersion: 1,
       status: "Final",
     });
-    expect(corpus.effectiveDate).toBe("2026-12-07");
-    expect(corpus.effectiveDateDisplay).toBe("7 December 2026");
+    expect(corpus.effectiveDate).toBe("2026-12-10");
+    expect(corpus.effectiveDateDisplay).toBe("10 December 2026");
     expect(manifest.documents).toHaveLength(1);
     expect(manifest.documents[0].kind).toBe("privacy");
     expect(manifest.documents[0].effectiveDate).toBe(manifest.effectiveDate);
@@ -142,7 +142,7 @@ describe("versioned legal publication contract", () => {
       expect(document.version).toMatch(/^\d+\.\d+$/);
       const title = document.kind === "terms"
         ? "terms-of-service"
-        : document.version === "1.4" ? "privacy-policy-december-seven" : "privacy-policy";
+        : document.version === "1.4" ? "privacy-policy-december-ten" : "privacy-policy";
       expect(document.filename).toBe("ironclad-" + title + "-v" + document.version + ".pdf");
       expect(document.publicPath).toBe("/documents-rules-ppa/" + document.filename);
       expect(document.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -236,6 +236,7 @@ describe("versioned legal publication contract", () => {
     ]);
     // The earlier advance package was publicly available without becoming effective.
     expectedArtifacts.set("ironclad-privacy-policy-v1.4.pdf", "ea954d5cc1d488524fd1cb67d3a7e691d1f50273e60d6412be4eb5956fc5e5f2");
+    expectedArtifacts.set("ironclad-privacy-policy-december-seven-v1.4.pdf", "88384e7c2bc303138176509f19679b24c4802e85bdd5cf67347c8e8c1e0b1ac5");
     for (const document of [...manifest.predecessorDocuments, ...manifest.documents]) {
       const historicalHash = expectedArtifacts.get(document.filename);
       if (historicalHash !== undefined) {

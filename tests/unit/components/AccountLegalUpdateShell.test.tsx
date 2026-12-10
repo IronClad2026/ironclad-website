@@ -147,7 +147,7 @@ describe("AccountLegalUpdateShell", () => {
   });
 
   it("shows only the unchecked Privacy acknowledgement and sends no Terms assertion in carry-forward mode", () => {
-    const privacy = { ...requiredState.privacy, version: "1.4", downloadUrl: "/documents-rules-ppa/ironclad-privacy-policy-december-seven-v1.4.pdf" };
+    const privacy = { ...requiredState.privacy, version: "1.4", downloadUrl: "/documents-rules-ppa/ironclad-privacy-policy-december-ten-v1.4.pdf" };
     render(<AccountLegalUpdateShell state={{ ...requiredState, privacy, termsPreviouslyAccepted: true }} copy={copy} casterSubmission />);
 
     expect(screen.getByRole("heading", { name: copy.privacyLinkLabel })).toHaveFocus();
